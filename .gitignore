@@ -12,6 +12,7 @@ artifacts/
 *.pem
 *.key
 *.meridian
+Meridian*.json
 *.private.json
 __pycache__/
 .venv/

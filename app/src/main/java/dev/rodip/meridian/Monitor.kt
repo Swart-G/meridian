@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
+import androidx.core.content.edit
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 
@@ -19,7 +20,10 @@ data class ScreenData(
     val data get() = reading.data
     val clients get() = data?.peers?.filterNot { it.ip == "10.78.0.33" || it.ip == "10.78.0.150" }
     val path get() = reading.path ?: routes.paths().first()
-    fun peer(id: String) = data?.peers?.find { p -> p.ip == targets(Access.AWG).find { it.id == id }?.peer }
+    fun peer(id: String): Peer? {
+        val ip = targets(Access.AWG).find { it.id == id }?.peer ?: return null
+        return data?.peers?.find { it.ip == ip }
+    }
 
     fun nodes(): List<MapNode> {
         val link = data?.transit
@@ -31,10 +35,10 @@ data class ScreenData(
             blocked > 0 -> "Частично" to Health.WARN
             routes.any { it.checks[it.active]?.state == "degraded" } -> "Деградация" to Health.WARN
             routes.any { it.checks[it.active]?.ready != true } -> "Проверка" to Health.WARN
-            routes.size == 1 -> "Один стек" to Health.WARN
+            routes.size == 1 -> (if (link?.ipv4 != null) "Только IPv4" else "Только IPv6") to Health.WARN
             else -> "IPv4 и IPv6" to Health.UP
         }
-        val active = clients?.count { it.active(data!!.updated) }
+        val active = data?.let { sample -> clients?.count { it.active(sample.updated) } }
         return listOf(
             MapNode("bridge", "Bridge", reading.elapsedMs?.let { "$it мс · API" }
                 ?: if (reading.error != null) "Нет связи" else "Входной VPS",
@@ -108,7 +112,7 @@ class Monitor(app: Application) : AndroidViewModel(app) {
     fun forget() = changeProfile { vault.remove(); null }
 
     fun save(routes: Routes) {
-        prefs.edit().putString("mode", routes.mode.name).putString("tail", routes.tail).apply()
+        prefs.edit { putString("mode", routes.mode.name); putString("tail", routes.tail) }
         state = state.copy(routes = routes, reading = Reading(), history = emptyList(), probes = emptyList())
         refresh()
     }

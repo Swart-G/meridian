@@ -58,7 +58,7 @@ fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (Routes) -> Unit, fo
         }
         Fact("Входной VPS", "$GATEWAY:$SERVICE_PORT")
         if (mode != Access.AWG || tail.isNotEmpty()) {
-            OutlinedTextField(tail, { tail = it.trim().take(15); saved = false },
+            OutlinedTextField(tail, { tail = it.trim().replace(',', '.').take(15); saved = false },
                 label = { Text("IPv4 сервера в Tailscale") }, singleLine = true,
                 isError = !valid, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
