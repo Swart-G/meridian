@@ -20,7 +20,7 @@ for service in meridian-collect meridian-api; do
 done
 ss -H -ltn 'sport = :8844' | grep -F '10.77.0.1%awg0:8844'
 ss -H -ltn 'sport = :8844' | grep -F '100.67.76.12%tailscale0:8844'
-ss -H -ltn 'sport = :8844' | grep -F 'fd7a:115c:a1e0::192b:4c0d%tailscale0'
+ss -H -ltn 'sport = :8844' | grep -F 'fd7a:115c:a1e0::192b:4c0d]%tailscale0:8844'
 python3 -IB - <<'PY'
 from pathlib import Path
 import json
