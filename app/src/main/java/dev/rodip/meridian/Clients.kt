@@ -1,6 +1,11 @@
 package dev.rodip.meridian
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,8 +55,19 @@ private val handshakeDate = DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm:ss"
 fun Clients(state: ScreenData) {
     var query by rememberSaveable { mutableStateOf("") }
     var activeOnly by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val clients = state.clients
     val at = state.data?.updated
+    val picked = clients?.find { it.ip == selected }
+    if (picked != null && at != null) {
+        Dialog(onDismissRequest = { selected = null }) {
+            Column(Modifier.background(Night, card).padding(10.dp)) {
+                PeerRow(picked, at)
+                TextButton({ selected = null }, Modifier.align(Alignment.End)) { Text("Закрыть") }
+            }
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
@@ -79,8 +95,13 @@ fun Clients(state: ScreenData) {
                 .thenByDescending { it.handshake }.thenBy { it.ip.substringAfterLast('.').toIntOrNull() })
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Клиенты AWG", fontWeight = FontWeight.SemiBold, color = ink, fontSize = 18.sp,
-                    modifier = Modifier.semantics { heading() })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Клиенты AWG", fontWeight = FontWeight.SemiBold, color = ink, fontSize = 18.sp,
+                        modifier = Modifier.weight(1f).semantics { heading() })
+                    if (clients.isNotEmpty()) TextButton({ expanded = !expanded }) {
+                        Text(if (expanded) "Скрыть схему" else "Схема AWG")
+                    }
+                }
                 Text("Активны  $active из ${clients.size}", color = mint, fontSize = 16.sp,
                     fontWeight = FontWeight.Medium)
                 Text("Клиент активен, если последнее рукопожатие было не более 180 с назад.",
@@ -90,6 +111,11 @@ fun Clients(state: ScreenData) {
         if (clients.isNotEmpty()) {
             item { AddressSearch(query) { query = it } }
             item { ClientFilter(activeOnly) { activeOnly = it } }
+            if (expanded && visible.isNotEmpty()) {
+                item {
+                    PeerTree(visible.sortedBy { it.ip.substringAfterLast('.').toInt() }, at) { selected = it }
+                }
+            }
         }
         if (visible.isEmpty()) {
             item {
@@ -221,4 +247,57 @@ private fun byteCount(bytes: Long): String {
     }
     val number = String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.').replace('.', ',')
     return "$number ${units[index]}"
+}
+
+/** One numbered leaf per peer, in address order so the map stays stable on a refresh. */
+@Composable
+private fun PeerTree(peers: List<Peer>, at: Long, choose: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(panel, card)
+        .border(1.dp, edge, card).padding(12.dp)) {
+        val cell = (48.dp * LocalDensity.current.fontScale).coerceAtLeast(48.dp)
+        val count = ((maxWidth - 14.dp) / cell).toInt().coerceIn(1, 10)
+        val batches = peers.chunked(count)
+        Column {
+            Text("Bridge  ·  10.78.0.0/24", color = blue, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.background(edge, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp))
+            batches.forEachIndexed { index, batch ->
+                Row(Modifier.fillMaxWidth().drawBehind {
+                    val left = 9.dp.toPx()
+                    val step = (size.width - 14.dp.toPx()) / count
+                    val y = 10.dp.toPx()
+                    val stroke = 1.2.dp.toPx()
+                    val wire = Color(0xFF47698E)
+                    drawLine(wire, Offset(left, 0f), Offset(left, if (index == batches.lastIndex) y else size.height), stroke)
+                    drawLine(wire, Offset(left, y), Offset(14.dp.toPx() + (batch.size - .5f) * step, y), stroke)
+                    drawCircle(blue, 2.4.dp.toPx(), Offset(left, y))
+                    batch.indices.forEach { i ->
+                        val x = 14.dp.toPx() + (i + .5f) * step
+                        drawLine(wire, Offset(x, y), Offset(x, y + 15.dp.toPx()), stroke)
+                    }
+                }.padding(start = 14.dp, top = 14.dp)) {
+                    batch.forEach { peer ->
+                        val active = peer.active(at)
+                        val shade = if (active) mint else muted
+                        val status = if (active) "активен" else "нет свежего обмена"
+                        Box(Modifier.weight(1f).height(cell).clip(CircleShape)
+                            .clickable(role = Role.Button) { choose(peer.ip) }
+                            .semantics { contentDescription = "Узел ${peer.ip}, $status" },
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(cell - 8.dp).background(panel, CircleShape)
+                                .background(shade.copy(if (active) .15f else .04f), CircleShape)
+                                .border(1.dp, shade.copy(if (active) .72f else .25f), CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                Text("." + peer.ip.substringAfterLast('.'), fontSize = 13.sp,
+                                    color = shade, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    if (batch.size < count) Spacer(Modifier.weight((count - batch.size).toFloat()))
+                }
+            }
+            Text("Зелёные узлы активны. Нажмите на номер для просмотра трафика.",
+                color = muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
 }
