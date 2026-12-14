@@ -10,8 +10,8 @@ android {
         applicationId = "dev.rodip.meridian"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "2.0.0"
     }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
@@ -62,5 +62,5 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     // Opt-in TLS integration tests use a private SSH forward, never a bundled profile.
-    if (System.getenv("MERIDIAN_PROFILE") != null) outputs.upToDateWhen { false }
+    if (System.getenv("MERIDIAN_PROFILE") != null || System.getenv("MERIDIAN_TAIL_PROFILE") != null) outputs.upToDateWhen { false }
 }

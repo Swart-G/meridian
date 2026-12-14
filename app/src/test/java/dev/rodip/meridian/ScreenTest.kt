@@ -32,92 +32,87 @@ class ScreenTest {
 
     @Test fun noProfileAndSettings() {
         var picked = false
-        var route: Routes? = null
-        ui.setContent { MeridianScreen(ScreenData(), {}, { picked = true }, { route = it }, {}) }
+        ui.setContent { MeridianScreen(ScreenData(), {}, { picked = true }, {}, {}) }
         picture("welcome")
         ui.onNodeWithText("Импортировать профиль").performClick()
         ui.runOnIdle { check(picked) }
         ui.onNodeWithText("Доступ").performClick()
-        picture("access")
-        ui.onNodeWithText("Tailscale").performScrollTo().performClick()
-        ui.onNodeWithText("Сохранить").assertIsNotEnabled()
-        val field = ui.onNode(hasSetTextAction())
-        field.performScrollTo().performTextInput("100.66.0.4")
-        ui.onNodeWithText("Сохранить").assertIsEnabled().performScrollTo().performClick()
-        ui.runOnIdle { check(route == Routes(Access.TAIL, "100.66.0.4")) }
-        ui.onNodeWithContentDescription("Назад").performClick()
-        ui.onNodeWithText("Bridge").performClick()
-        ui.onNodeWithText("Входной VPS").assertExists()
+        ui.onNodeWithText("Профиль мониторинга").assertIsDisplayed()
     }
 
-    private fun sample() = ScreenData(configured = true, reading = Reading(Access.AWG, Snapshot(
-        1800000000L, null, listOf(Peer("10.78.0.2", 1799999950L, 800000, 14185009),
-            Peer("10.78.0.7", 0, 0, 0), Peer("10.78.0.33", 1799999999L, 8000, 4133)),
-        Transit(Family("amz31", 1, emptyMap()), Family("block", 3, emptyMap()), emptyMap())), 42))
-
-    @Test fun collapsedPeersAndDistinctFamilies() {
-        val state = sample()
-        check(state.clients?.size == 2 && state.nodes().first { it.id == "clients" }.subtitle == "1 из 2")
-        show(state)
-        ui.onNodeWithText("Блокировка · IPv6").assertExists()
-        ui.onNodeWithText("Exit").performClick()
-        ui.onNodeWithText("IPv6").performClick()
-        ui.onNodeWithText("Контроллер заблокировал передачу по IPv6.").assertExists()
-        ui.onNodeWithContentDescription("Назад").performClick()
-        ui.onAllNodesWithText("Клиенты")[0].performClick()
-        ui.onNodeWithText("Клиенты AWG").assertExists()
-        ui.onNodeWithText("Схема AWG").performClick()
-        ui.onNodeWithContentDescription("Узел 10.78.0.2, активен").performClick()
+    @Test fun switchGraphsAndMembers() {
+        show(ScreenData(studio()))
+        picture("studio")
+        ui.onNodeWithText("Звук").performClick()
+        ui.onNodeWithText("Схема группы").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Узел Основной, В норме").performClick()
         ui.onNodeWithText("Закрыть").performClick()
         ui.onNodeWithText("Скрыть схему").performClick()
-        ui.onNodeWithText("10.78.0.2").assertExists()
         ui.onNodeWithText("Активные").performClick()
-        ui.onNodeWithText("10.78.0.7").assertDoesNotExist()
-        ui.onNode(hasSetTextAction()).performTextInput("10.78.0.7")
-        ui.onNodeWithText("Адрес не найден").assertExists()
+        ui.onNodeWithText("Резерв").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextInput("Резерв")
+        ui.onNodeWithText("Нет подходящих узлов").assertExists()
         ui.onNodeWithText("Все").performClick()
-        ui.onNode(hasText("10.78.0.7") and !hasSetTextAction()).assertExists()
+        ui.onNode(hasText("Резерв") and !hasSetTextAction()).assertExists()
+        ui.onNodeWithContentDescription("Назад").performClick()
+        ui.onNodeWithText("Архив").performClick()
+        ui.onNodeWithText("Запись").assertIsDisplayed()
+        ui.onNodeWithText("Связи").performClick()
+        ui.onNodeWithText("Повтор").performClick()
+        ui.onNodeWithText("Копия → Запись").assertExists()
+        ui.onNodeWithText("SLA").assertDoesNotExist()
     }
 
     @Test @Config(qualifiers = "ru-rRU-w320dp-h640dp-port-xhdpi")
     fun narrowLayout() {
-        show(sample())
-        ui.onAllNodesWithText("OpenWrt")[0].assertIsDisplayed()
+        show(ScreenData(studio()))
+        ui.onNodeWithText("Микшер").assertIsDisplayed()
         picture("compact")
         ui.onNodeWithText("Доступ").performClick()
         picture("compact-access")
     }
 
     @Test fun liveUI() {
-        val file = System.getenv("MERIDIAN_PROFILE")
+        val file = System.getenv("MERIDIAN_TAIL_PROFILE")
         Assume.assumeTrue(file != null)
         val worker = Executors.newSingleThreadExecutor()
         val data = try {
             worker.submit<ScreenData> {
-                val gateway = Gateway(Profile.read(File(file!!).readBytes()))
-                val start = System.nanoTime()
-                val snapshot = gateway.request("127.0.0.1", 19844)
-                val elapsed = (System.nanoTime() - start) / 1000000
-                val home = kotlinx.coroutines.runBlocking { checkHomes(Access.AWG) }
-                ScreenData(configured = true, reading = Reading(Access.AWG, snapshot, elapsed), probes = home,
-                    history = listOf(Rates(snapshot.transit!!.links.values.sumOf { it.rx ?: 0.0 },
-                        snapshot.transit.links.values.sumOf { it.tx ?: 0.0 })))
+                val p = Profile.read(File(file!!).readBytes(), ::template)
+                val network = Network(p)
+                kotlinx.coroutines.runBlocking {
+                    val readings = network.read("TAIL")
+                    check(readings.getValue("api").data != null)
+                    ScreenData(p, probes = network.probe("TAIL")).sample(readings, System.currentTimeMillis()/1000)
+                }
             }.get()
         } finally { worker.shutdownNow() }
         show(data)
         picture("network")
         ui.onNodeWithText("Bridge").performClick()
-        ui.onNodeWithText("Ресурсы сервера").assertExists()
+        ui.onNodeWithText("ОЗУ занято").assertExists()
         picture("bridge")
-        ui.onNodeWithText("Каналы").performClick()
-        picture("channels")
+        ui.onNodeWithContentDescription("Назад").performClick()
         ui.onNodeWithText("Клиенты").performClick()
-        picture("clients")
-        ui.onNodeWithText("Схема AWG").performClick()
+        ui.onNodeWithText("Схема группы").performScrollTo().performClick()
         picture("peers")
+        ui.onNodeWithText("Связи").performClick()
+        picture("channels")
+        ui.onNodeWithText("amz31").performClick()
+        ui.onNodeWithText("IPv6 · RTT").assertExists()
+        ui.onNodeWithText("SLA").performClick()
+        ui.onNodeWithText("Потери пакетов").assertExists()
+        picture("sla")
+        for (window in listOf("Сутки", "Неделя")) {
+            ui.onNodeWithText(window).performClick()
+            ui.onNodeWithText("Покрытие пакетами").assertExists()
+        }
+        ui.onNodeWithText("wgts · IPv6").performScrollTo().performClick()
+        ui.onNodeWithText("Потери пакетов").performScrollTo()
+        picture("week")
         ui.onNodeWithText("Доступ").performClick()
         ui.onNodeWithText("Удалить профиль с телефона").performClick()
         ui.onNodeWithText("Отмена").performClick()
-        ui.onNodeWithText("Сохранён").assertExists()
+        ui.onNodeWithText("Заменить профиль").assertExists()
     }
 }

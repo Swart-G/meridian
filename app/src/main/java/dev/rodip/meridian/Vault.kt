@@ -27,18 +27,22 @@ class Vault(private val context: Context) {
         }.generateKey()
     }
 
+    private fun parse(bytes: ByteArray) = Profile.read(bytes) {
+        context.assets.open("legacy.json").bufferedReader().use { it.readText() }
+    }
+
     fun load(): Profile? {
         if (!file.baseFile.exists()) return null
         val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-        return Profile.read(cipher.doFinal(bytes, 12, bytes.size - 12))
+        return parse(cipher.doFinal(bytes, 12, bytes.size - 12))
     }
 
     fun importFile(uri: Uri): Profile {
         require(uri.scheme == "content")
         val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { stream ->
-            val buffer = ByteArray(16385)
+            val buffer = ByteArray(PROFILE_LIMIT + 1)
             var size = 0
             while (size < buffer.size) {
                 val n = stream.read(buffer, size, buffer.size - size)
@@ -47,7 +51,7 @@ class Vault(private val context: Context) {
             }
             buffer.copyOf(size)
         }
-        val profile = Profile.read(bytes)
+        val profile = parse(bytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         require(cipher.iv.size == 12)

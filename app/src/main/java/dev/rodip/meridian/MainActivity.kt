@@ -67,37 +67,46 @@ val Amber = Color(0xFFFFC670)
 fun clockTime(seconds: Long): String = Instant.ofEpochSecond(seconds)
     .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
 
-private val menu = linkedMapOf("map" to "Сеть", "exit" to "Каналы", "clients" to "Клиенты", "settings" to "Доступ")
-
 @Composable
 fun MeridianScreen(
-    state: ScreenData, refresh: () -> Unit, pick: () -> Unit, save: (Routes) -> Unit, forget: () -> Unit,
+    state: ScreenData, refresh: () -> Unit, pick: () -> Unit, save: (String) -> Unit, forget: () -> Unit,
 ) {
-    var page by rememberSaveable { mutableStateOf("map") }
-    val go: (String) -> Unit = { page = it }
-    BackHandler(enabled = page != "map") { go("map") }
+    val profile = state.profile
+    var graphId by rememberSaveable(profile) { mutableStateOf("") }
+    val graph = profile?.graphs?.let { list -> list.find { it.id == graphId } ?: list.first() }
+    val menu = buildMap {
+        put("map", "Сеть")
+        if (!graph?.edges.isNullOrEmpty()) put("links", "Связи")
+        if (!graph?.sla.isNullOrEmpty()) put("sla", "SLA")
+        put("settings", "Доступ")
+    }
+    var pageId by rememberSaveable(profile) { mutableStateOf("map") }
+    val page = pageId.takeIf { it in menu } ?: "map"
+    var selected by rememberSaveable(profile, graphId) { mutableStateOf("") }
+    val item = graph?.let { (it.nodes + it.edges).find { node -> node.id == selected } }
+    val go: (String) -> Unit = { pageId = it; selected = "" }
+    val back = { if (item != null) selected = "" else go("map") }
+    BackHandler(enabled = item != null || page != "map", onBack = back)
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary = Night,
         primaryContainer = Color(0xFF193C3D), onPrimaryContainer = Mint,
         surface = Panel, surfaceContainer = Panel, onSurface = Ink, background = Night,
         onBackground = Ink, onSurfaceVariant = Muted, outline = Line, error = Rose)) {
         Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {
+            val home = item == null && page == "map"
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = 12.dp, end = 10.dp)
-                .heightIn(min = 70.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (page == "map") {
-                    Brand()
-                } else {
-                    IconButton(onClick = { go("map") }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Назад", tint = Ink)
-                    }
+                .heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (home) Brand() else IconButton(onClick = back) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Назад", tint = Ink)
                 }
-                Text(if (page == "map") "Meridian" else menu[page] ?: state.nodes().first { it.id == page }.title,
+                Text(if (home) "Meridian" else item?.title ?: menu.getValue(page),
                     color = Ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (page == "map") {
+                if (home && profile != null) {
                     val color = when {
-                        state.reading.error != null -> Rose
-                        state.data != null -> Mint
+                        state.readings.values.any { it.error != null } -> Rose
+                        state.readings.isNotEmpty() -> Mint
                         else -> Muted
                     }
                     Row(Modifier.clip(CircleShape).clickable { go("settings") }
@@ -105,26 +114,44 @@ fun MeridianScreen(
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(7.dp).background(color, CircleShape))
                         Spacer(Modifier.width(6.dp))
-                        Text(state.path.title, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(profile.choices.firstOrNull { it.id == state.mode }?.title.orEmpty(),
+                            Modifier.widthIn(max = 108.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Icon(Icons.Outlined.ArrowDropDown, "Настройки подключения", tint = color,
                             modifier = Modifier.size(19.dp))
                     }
                 }
                 if (state.busy) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(modifier = Modifier.size(19.dp), strokeWidth = 2.dp)
-                } else IconButton(onClick = refresh) { Icon(Icons.Outlined.Refresh, "Обновить", tint = Ink) }
+                } else if (profile != null) IconButton(onClick = refresh) {
+                    Icon(Icons.Outlined.Refresh, "Обновить", tint = Ink)
+                }
             }
-            key(page) {
-                Box(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()) {
-                    if (page == "clients") Clients(state)
-                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp).padding(top = 3.dp, bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            key(profile, page, graphId, selected) {
+                Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (page == "settings") SettingsPage(state, pick, save, forget)
+                    else if (graph == null) Welcome(state, pick)
+                    else if (item != null) Details(state, graph, item) { selected = it }
+                    else {
+                        if (profile.graphs.size > 1) {
+                            Choices(profile.graphs.map { it.title }, profile.graphs.indexOf(graph)) {
+                                graphId = profile.graphs[it].id
+                            }
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(graph.title, Modifier.weight(1f), color = Ink, fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium)
+                            state.updated?.let { Text(clockTime(it), color = Muted, fontSize = 12.sp) }
+                        }
+                        state.profileWarning?.let { Hint(it, Rose) }
+                        state.readings.forEach { (id, reading) ->
+                            reading.error?.let { Hint("$id · $it", Amber) }
+                        }
                         when (page) {
-                            "map" -> Dashboard(state, go, pick)
-                            "exit" -> ChannelDetails(state.data?.transit)
-                            "settings" -> SettingsPage(state, pick, save, forget)
-                            else -> NodeDetails(page, state, go)
+                            "map" -> Dashboard(state, graph, { selected = it }, { go("sla") })
+                            "links" -> Connections(state, graph, graph.edges) { selected = it }
+                            "sla" -> HistoryPage(state, graph)
                         }
                     }
                 }
@@ -132,18 +159,30 @@ fun MeridianScreen(
             HorizontalDivider(color = Line)
             Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().selectableGroup()) {
                 menu.forEach { (id, name) ->
-                    val selected = id == page || (page !in menu && id == "map")
-                    val color = if (selected) Mint else Muted
-                    Column(Modifier.weight(1f).selectable(selected, role = Role.Tab) { go(id) }
+                    val active = id == page
+                    val color = if (active) Mint else Muted
+                    Column(Modifier.weight(1f).selectable(active, role = Role.Tab) { go(id) }
                         .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(54.dp, 30.dp).background(
-                            if (selected) Mint.copy(.12f) else Color.Transparent, CircleShape),
+                            if (active) Mint.copy(.12f) else Color.Transparent, CircleShape),
                             contentAlignment = Alignment.Center) { NavIcon(id, color) }
                         Text(name, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(top = 3.dp))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun Choices(options: List<String>, index: Int, choose: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        options.forEachIndexed { i, label ->
+            FilterChip(selected = i == index, onClick = { choose(i) }, label = { Text(label) },
+                shape = CircleShape, colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Mint.copy(.15f), selectedLabelColor = Mint, labelColor = Ink))
         }
     }
 }
@@ -174,15 +213,15 @@ private fun NavIcon(id: String, tint: Color) {
                     line(10f, 8f, 6f, 15f); line(14f, 8f, 18f, 15f)
                     ring(12f, 5f); ring(5f, 18f); ring(19f, 18f)
                 }
-                "exit" -> {
+                "sla" -> {
                     line(2f, 13f, 6f, 13f); line(6f, 13f, 10f, 4f); line(10f, 4f, 14f, 20f)
                     line(14f, 20f, 18f, 11f); line(18f, 11f, 22f, 11f)
                 }
                 else -> {
-                    ring(9f, 8f); ring(17f, 9.5f)
+                    ring(4f, 6f); ring(20f, 18f)
                     drawPath(Path().apply {
-                        moveTo(2f, 19f); cubicTo(2f, 12f, 16f, 12f, 16f, 19f)
-                        moveTo(17f, 15f); quadraticTo(22f, 15f, 22f, 19f)
+                        moveTo(7f, 6f); lineTo(18f, 6f); quadraticTo(24f, 6f, 18f, 11f)
+                        lineTo(6f, 13f); quadraticTo(0f, 18f, 6f, 18f); lineTo(17f, 18f)
                     }, tint, style = Stroke(1.9f, cap = StrokeCap.Round))
                 }
             }
@@ -212,6 +251,6 @@ fun Fact(label: String, value: String, color: Color = Ink) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, color = Muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(value, Modifier.widthIn(max = 158.dp), color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }

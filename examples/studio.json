@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "title": "Студия · демо",
+  "data": {
+    "stream": "live",
+    "quality": "warn",
+    "viewers": 142,
+    "delay": 32,
+    "track": [{"name": "Основной", "ok": true}, {"name": "Резерв", "ok": false}]
+  },
+  "graphs": [
+    {
+      "id": "studio",
+      "title": "Эфир",
+      "nodes": [
+        {"id": "camera", "title": "Камера", "description": "Студия A", "icon": "desktop", "x": 0, "y": 0},
+        {
+          "id": "sound",
+          "title": "Звук",
+          "description": "2 дорожки",
+          "icon": "group",
+          "x": 1,
+          "y": 0,
+          "members": {"path": "data.track", "name": "name", "status": "ok"}
+        },
+        {
+          "id": "mix",
+          "title": "Микшер",
+          "description": "Сведение",
+          "icon": "router",
+          "x": 0,
+          "y": 1,
+          "status": "data.quality",
+          "caption": {"path": "data.delay", "unit": "мс"}
+        },
+        {"id": "screen", "title": "Плеер", "description": "Веб", "icon": "globe", "x": 1, "y": 1}
+      ],
+      "edges": [
+        {"id": "video", "title": "Видео", "from": "camera", "to": "mix", "directed": true},
+        {"id": "audio", "title": "Аудио", "from": "sound", "to": "mix", "directed": true},
+        {
+          "id": "live",
+          "title": "Эфир",
+          "from": "mix",
+          "to": "screen",
+          "directed": true,
+          "active": {"ON": "data.stream"},
+          "metrics": [{"title": "Задержка", "path": "data.delay", "unit": "мс"}]
+        },
+        {"id": "back", "title": "Возврат", "from": "screen", "to": "sound", "directed": true}
+      ],
+      "summary": [{"title": "Зрителей", "path": "data.viewers"}, {"title": "Задержка", "path": "data.delay", "unit": "мс"}]
+    },
+    {
+      "id": "store",
+      "title": "Архив",
+      "nodes": [{"id": "a", "title": "Запись"}, {"id": "b", "title": "Диск"}, {"id": "c", "title": "Копия", "icon": "tower"}],
+      "edges": [
+        {"id": "ab", "title": "Файл", "from": "a", "to": "b"},
+        {"id": "bc", "title": "Копия", "from": "b", "to": "c"},
+        {"id": "ca", "title": "Повтор", "from": "c", "to": "a", "directed": true}
+      ]
+    }
+  ]
+}

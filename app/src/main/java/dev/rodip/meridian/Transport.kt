@@ -1,6 +1,8 @@
 package dev.rodip.meridian
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.CertificatePinner
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -12,176 +14,113 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.KeyStore
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
-const val GATEWAY = "10.77.0.1"
-const val TAIL_PC = "100.71.87.116"
-const val SERVICE_PORT = 8844
-private const val SERVICE_NAME = "meridian.internal"
-
-enum class Access(val title: String) { AWG("AWG"), TAIL("Tailscale"), AUTO("Авто") }
-
-fun validTail(ip: String): Boolean {
-    val items = ip.split('.').map { s ->
-        val n = s.toIntOrNull() ?: return false
-        if (n !in 0..255 || s != n.toString()) return false
-        n
-    }
-    return items.size == 4 && items[0] == 100 && items[1] in 64..127
-}
-
-data class Routes(val mode: Access = Access.AWG, val tail: String = "") {
-    init { require((tail.isEmpty() && mode != Access.TAIL) || validTail(tail)) }
-    fun paths() = when (mode) {
-        Access.AWG -> listOf(Access.AWG)
-        Access.TAIL -> listOf(Access.TAIL)
-        Access.AUTO -> if (tail.isEmpty()) listOf(Access.AWG) else listOf(Access.AWG, Access.TAIL)
-    }
-    fun address(path: Access) = if (path == Access.TAIL) tail else GATEWAY
-}
-
-class Profile private constructor(val certificate: X509Certificate, val token: String, val tail: String, val tail6: String) {
-    companion object {
-        fun read(bytes: ByteArray): Profile {
-            require(bytes.size in 128..16384)
-            val obj = JSONObject(String(bytes, Charsets.UTF_8))
-            require(obj.getInt("version") == 1 && obj.getString("awg") == GATEWAY)
-            val token = obj.getString("token")
-            require(token.matches(Regex("[0-9a-f]{64}")))
-            val pem = obj.getString("certificate")
-            require("PRIVATE KEY" !in pem)
-            val cert = CertificateFactory.getInstance("X.509")
-                .generateCertificate(pem.byteInputStream()) as X509Certificate
-            cert.checkValidity()
-            require(cert.subjectAlternativeNames?.any { it[0] == 2 && it[1] == SERVICE_NAME } == true)
-            val tail = obj.optString("tailscale", "")
-            require(tail.isEmpty() || validTail(tail))
-            val tail6 = obj.optString("tailscale6", "")
-            if (tail6.isNotEmpty()) {
-                require(tail.isNotEmpty() && tail6.startsWith("fd7a:115c:a1e0:"))
-                require(tail6.matches(Regex("[a-f0-9:]{15,39}")) &&
-                    InetAddress.getByName(tail6) is java.net.Inet6Address)
-            }
-            return Profile(cert, token, tail, tail6)
-        }
-    }
-}
-
 class HttpFailure(val status: Int) : Exception()
+data class Reading(val mode: String? = null, val address: String? = null, val data: JSONObject? = null,
+                   val error: String? = null)
+data class Probe(val target: Target, val elapsedMs: Long?, val at: Long)
 
-// The private DNS name is used strictly for TLS/SNI. No device DNS or HTTP proxy is involved.
-class Gateway(private val profile: Profile) {
-    private val base: OkHttpClient
-    init {
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null, null)
-            setCertificateEntry("meridian", profile.certificate)
-        }
-        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-            .apply { init(store) }.trustManagers.filterIsInstance<X509TrustManager>().single()
-        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        val pins = CertificatePinner.Builder().add(SERVICE_NAME, CertificatePinner.pin(profile.certificate)).build()
-        base = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
-            .sslSocketFactory(ssl.socketFactory, trust).certificatePinner(pins)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-            .connectTimeout(2200, TimeUnit.MILLISECONDS).readTimeout(3, TimeUnit.SECONDS)
-            .callTimeout(5, TimeUnit.SECONDS).build()
-    }
+// One pinned trust store per source. Never forward a token to a redirect or another source.
+class Gateway(private val source: Source, timeout: Int) {
+    private val base = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS).readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(timeout + 4000L, TimeUnit.MILLISECONDS).apply {
+            val cert = source.certificate ?: return@apply
+            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry("meridian", cert)
+            }
+            val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                .apply { init(store) }.trustManagers.filterIsInstance<X509TrustManager>().single()
+            val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+            sslSocketFactory(ssl.socketFactory, trust)
+            certificatePinner(CertificatePinner.Builder().add(source.url.host, CertificatePinner.pin(cert)).build())
+        }.build()
 
-    internal fun request(ip: String, port: Int = SERVICE_PORT): Snapshot {
-        val address = if (':' in ip) {
-            require(ip == profile.tail6)
-            InetAddress.getByName(ip)
-        } else InetAddress.getByAddress(ip.split('.').map { it.toInt().toByte() }.toByteArray())
-        val client = base.newBuilder().dns(object : Dns {
+    internal fun request(ip: String?, port: Int = source.url.port): JSONObject {
+        val client = if (ip == null) base else base.newBuilder().dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                require(hostname == SERVICE_NAME)
-                return listOf(address)
+                require(hostname == source.url.host)
+                return listOf(InetAddress.getByName(ip))
             }
         }).build()
-        val request = Request.Builder().url("https://$SERVICE_NAME:$port/v1/snapshot")
-            .header("Authorization", "Bearer " + profile.token)
-            .header("Accept-Encoding", "identity").header("Connection", "close").build()
+        val request = Request.Builder().url(source.url.newBuilder().port(port).build()).apply {
+            source.token?.let { header("Authorization", "Bearer $it") }
+        }.header("Accept-Encoding", "identity").header("Connection", "close").build()
+        val started = System.nanoTime()
         return client.newCall(request).execute().use { response ->
             if (response.code != 200) throw HttpFailure(response.code)
             val body = requireNotNull(response.body)
-            require(body.contentLength() in 1L..131072L)
-            Snapshot.parse(body.string())
+            val limit = 512L * 1024
+            require(body.contentLength() <= limit && !body.source().request(limit + 1))
+            val raw = body.string()
+            val obj = readObject(raw)
+            if (source.adapter == "meridian") Snapshot.parse(raw).expose(obj)
+            obj.put("_online", true).put("_ms", (System.nanoTime() - started) / 1_000_000)
         }
     }
 
-    suspend fun fetch(routes: Routes): Reading = withContext(Dispatchers.IO) {
-        var problem = ""
-        val endpoints = routes.paths().flatMap { path ->
-            val primary = routes.address(path)
-            if (path == Access.TAIL && primary == profile.tail && profile.tail6.isNotEmpty())
-                listOf(path to profile.tail6, path to primary)
-            else listOf(path to primary)
-        }
-        for ((path, ip) in endpoints) {
-            ensureActive()
-            try {
-                val started = System.nanoTime()
-                val data = request(ip)
-                return@withContext Reading(path, data, (System.nanoTime() - started) / 1_000_000, address = ip)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                val why = when (e) {
-                    is SSLException -> "Проверка TLS не пройдена. Проверьте профиль и часы."
-                    is HttpFailure -> when (e.status) {
-                        401 -> "Сервер отклонил профиль. Импортируйте актуальный файл."
-                        403 -> "Доступ запрещён. Проверьте разрешение для устройства."
-                        503 -> "Сборщик не обновил метрики."
-                        else -> "Ответ сервера ${e.status}"
+    suspend fun fetch(paths: List<Mode>): Reading = withContext(Dispatchers.IO) {
+        var problem = "Источник не настроен для этого режима"
+        for (path in paths) {
+            val addresses = if (source.addresses.isEmpty()) listOf(null)
+                else source.addresses[path.id] ?: continue
+            for (ip in addresses) {
+                ensureActive()
+                try {
+                    return@withContext Reading(path.id, ip ?: source.url.host, request(ip))
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    problem = path.title + " · " + when (e) {
+                        is SSLException -> "Проверка TLS не пройдена. Проверьте профиль и часы."
+                        is HttpFailure -> when (e.status) {
+                            401 -> "Сервер отклонил профиль."
+                            403 -> "Проверьте разрешение для устройства."
+                            503 -> "Сборщик не обновил метрики."
+                            else -> "Ответ сервера ${e.status}"
+                        }
+                        is StaleSnapshotException -> "Снимок устарел. Проверьте время на телефоне."
+                        is SocketTimeoutException -> "Истекло время ожидания."
+                        is java.io.IOException -> "Нет соединения с сервером."
+                        else -> "Не удалось прочитать данные службы."
                     }
-                    is StaleSnapshotException -> "Снимок устарел. Проверьте время на телефоне."
-                    is SocketTimeoutException -> "Истекло время ожидания."
-                    is java.io.IOException -> "Сервер недоступен. Проверьте подключение к VPN."
-                    else -> "Не удалось прочитать данные службы."
+                    if (e !is java.io.IOException || e is SSLException) return@withContext Reading(error = problem)
                 }
-                problem += (if (problem.isEmpty()) "" else "\n") + path.title + (if (':' in ip) " IPv6" else " IPv4") + " · " + why
-                // An explicit refusal must not be bypassed via a different transport.
-                if (e !is java.io.IOException || e is SSLException) break
             }
         }
         Reading(error = problem)
     }
 }
 
-data class Reading(
-    val path: Access? = null,
-    val data: Snapshot? = null,
-    val elapsedMs: Long? = null,
-    val error: String? = null,
-    val address: String? = null,
-)
+class Network(private val profile: Profile) {
+    private val gateways = profile.sources.associate { it.id to Gateway(it, profile.timeoutMs) }
+    private val slots = Semaphore(8)
 
-data class Target(val id: String, val title: String, val ip: String, val port: Int, val peer: String?)
-data class Probe(val target: Target, val elapsedMs: Long?, val at: Long)
+    suspend fun read(mode: String): Map<String, Reading> = coroutineScope {
+        gateways.map { (id, gateway) -> async { id to gateway.fetch(profile.paths(mode)) } }.awaitAll().toMap()
+    }
 
-fun targets(path: Access) = if (path == Access.TAIL) {
-    listOf(Target("pleada", "Pleada", TAIL_PC, 22, null))
-} else listOf(
-    Target("router", "OpenWrt", "192.168.192.1", 80, "10.78.0.33"),
-    Target("electra", "Electra", "192.168.192.150", 8090, "10.78.0.150"),
-    Target("pleada", "Pleada", "192.168.192.9", 22, null)
-)
-
-suspend fun checkHomes(path: Access): List<Probe> = coroutineScope {
-    targets(path).map { host ->
-        async(Dispatchers.IO) {
-            val start = System.nanoTime()
-            val ms = try {
-                Socket(Proxy.NO_PROXY).use { it.connect(InetSocketAddress(host.ip, host.port), 1800) }
-                ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
-            } catch (_: java.io.IOException) { null }
-            Probe(host, ms, System.currentTimeMillis() / 1000)
-        }
-    }.awaitAll()
+    suspend fun probe(mode: String): Map<String, Probe> = coroutineScope {
+        profile.probes.mapNotNull { (id, routes) ->
+            val target = routes[mode] ?: return@mapNotNull null
+            async(Dispatchers.IO) {
+                slots.withPermit {
+                    val start = System.nanoTime()
+                    val ms = try {
+                        Socket(Proxy.NO_PROXY).use {
+                            it.connect(InetSocketAddress(target.host, target.port), profile.timeoutMs)
+                        }
+                        ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
+                    } catch (_: java.io.IOException) { null }
+                    id to Probe(target, ms, System.currentTimeMillis() / 1000)
+                }
+            }
+        }.awaitAll().toMap()
+    }
 }

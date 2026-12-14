@@ -157,3 +157,47 @@ private fun JSONObject.checkMetrics() = Check(
     samples = integer("samples"),
     dns = measure("dns_ms"),
 )
+
+// Compatibility adapter. Convert positional controller arrays to stable names for bindings.
+fun Snapshot.expose(out: JSONObject) {
+    if (bridge == null) out.remove("hosts")
+    val clients = JSONArray()
+    val byIp = JSONObject()
+    peers?.forEach { p ->
+        val item = JSONObject().put("ip", p.ip).put("rx", p.rx).put("tx", p.tx)
+            .put("active", p.active(updated))
+        if (p.handshake > 0) item.put("handshake", p.handshake)
+        clients.put(item)
+        byIp.put(p.ip.replace('.', '_'), item)
+    }
+    if (peers != null) out.put("clients", clients).put("byIp", byIp)
+    val live = transit ?: return
+    val links = JSONObject()
+    for ((name, rates) in live.links) {
+        links.put(name, JSONObject().put("rx", rates.rx).put("tx", rates.tx))
+    }
+    out.put("links", links)
+    val families = mapOf("ipv4" to live.ipv4, "ipv6" to live.ipv6)
+    val states = families.mapNotNull { (name, family) ->
+        if (family == null) return@mapNotNull null
+        val row = JSONObject().put("active", family.active).put("switches", family.switches)
+        for ((key, c) in family.checks) {
+            row.put(key, JSONObject().put("state", c.state).put("ready", c.ready)
+                .put("rtt", c.rtt).put("p95", c.p95).put("jitter", c.jitter)
+                .put("ttfb", c.ttfb).put("loss", c.loss).put("samples", c.samples)
+                .put("handshake", c.handshake).put("https", c.https).put("dns", c.dns))
+        }
+        out.put(name, row)
+        val active = family.checks[family.active]
+        when {
+            family.active == "block" -> "down"
+            active?.ready != true || active.state == "degraded" -> "warn"
+            else -> "up"
+        }
+    }
+    if (states.isNotEmpty()) out.put("exit", when {
+        states.all { it == "down" } -> "down"
+        states.size == 2 && states.all { it == "up" } -> "up"
+        else -> "warn"
+    })
+}

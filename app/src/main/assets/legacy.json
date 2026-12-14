@@ -1,0 +1,263 @@
+{
+  "version": 2,
+  "title": "Meridian · VPN",
+  "interval": 10,
+  "probeInterval": 60,
+  "timeoutMs": 2200,
+  "modes": [{"id": "AWG", "title": "AWG"}, {"id": "TAIL", "title": "Tailscale"}],
+  "defaultMode": "TAIL",
+  "sources": {"api": {"url": "https://meridian.internal:8844/v1/snapshot", "adapter": "meridian", "addresses": {"AWG": ["10.77.0.1"]}}},
+  "probes": {
+    "router": {"AWG": {"host": "192.168.192.1", "port": 80}},
+    "electra": {"AWG": {"host": "192.168.192.150", "port": 8090}},
+    "pleada": {"AWG": {"host": "192.168.192.9", "port": 22}, "TAIL": {"host": "100.71.87.116", "port": 22}}
+  },
+  "graphs": [
+    {
+      "id": "vpn",
+      "title": "Частная сеть",
+      "nodes": [
+        {
+          "id": "bridge",
+          "title": "Bridge",
+          "description": "Входной VPS",
+          "icon": "server",
+          "x": 0,
+          "y": 0,
+          "status": "api._online",
+          "caption": {"path": "api._ms", "unit": "мс · API"},
+          "metrics": [
+            {"title": "Запрос HTTPS", "path": "api._ms", "unit": "мс"},
+            {"title": "Снимок", "path": "api.updated", "format": "time"},
+            {"title": "Время работы", "path": "api.hosts.bridge.uptime", "format": "duration"},
+            {"title": "Процессоры", "path": "api.hosts.bridge.cores"},
+            {"title": "Нагрузка за минуту", "path": "api.hosts.bridge.load1"},
+            {"title": "ОЗУ занято", "path": "api.hosts.bridge.memUsed", "format": "bytes"},
+            {"title": "ОЗУ всего", "path": "api.hosts.bridge.memTotal", "format": "bytes"},
+            {"title": "Диск занят", "path": "api.hosts.bridge.diskUsed", "format": "bytes"},
+            {"title": "Диск всего", "path": "api.hosts.bridge.diskTotal", "format": "bytes"}
+          ]
+        },
+        {
+          "id": "exit",
+          "title": "Exit",
+          "description": "Выходной VPS",
+          "icon": "globe",
+          "x": 1,
+          "y": 0,
+          "status": "api.exit",
+          "metrics": [
+            {"title": "IPv4", "path": "api.ipv4.active"},
+            {"title": "IPv6", "path": "api.ipv6.active"},
+            {"title": "Смен маршрута · IPv4", "path": "api.ipv4.switches"},
+            {"title": "Смен маршрута · IPv6", "path": "api.ipv6.switches"}
+          ]
+        },
+        {
+          "id": "clients",
+          "title": "Клиенты",
+          "description": "AWG · активность за 180 с",
+          "icon": "group",
+          "x": 0,
+          "y": 1,
+          "members": {
+            "path": "api.clients",
+            "name": "ip",
+            "status": "active",
+            "exclude": ["10.78.0.33", "10.78.0.150"],
+            "metrics": [
+              {"title": "Адрес", "path": "ip"},
+              {"title": "Последний обмен", "path": "handshake", "format": "time"},
+              {"title": "Принято сервером", "path": "rx", "format": "bytes"},
+              {"title": "Передано сервером", "path": "tx", "format": "bytes"}
+            ]
+          }
+        },
+        {
+          "id": "router",
+          "title": "OpenWrt",
+          "description": "Роутер",
+          "icon": "router",
+          "x": 1,
+          "y": 1,
+          "probe": "router",
+          "status": "api.byIp.10_78_0_33.active",
+          "metrics": [
+            {"title": "Адрес", "path": "api.byIp.10_78_0_33.ip"},
+            {"title": "Последний обмен", "path": "api.byIp.10_78_0_33.handshake", "format": "time"},
+            {"title": "Принято сервером", "path": "api.byIp.10_78_0_33.rx", "format": "bytes"},
+            {"title": "Передано сервером", "path": "api.byIp.10_78_0_33.tx", "format": "bytes"}
+          ]
+        },
+        {
+          "id": "electra",
+          "title": "Electra",
+          "description": "Сервер",
+          "icon": "tower",
+          "x": 0,
+          "y": 2,
+          "probe": "electra",
+          "status": "api.byIp.10_78_0_150.active",
+          "metrics": [
+            {"title": "Адрес", "path": "api.byIp.10_78_0_150.ip"},
+            {"title": "Последний обмен", "path": "api.byIp.10_78_0_150.handshake", "format": "time"},
+            {"title": "Принято сервером", "path": "api.byIp.10_78_0_150.rx", "format": "bytes"},
+            {"title": "Передано сервером", "path": "api.byIp.10_78_0_150.tx", "format": "bytes"}
+          ]
+        },
+        {"id": "pleada", "title": "Pleada", "description": "Рабочая станция", "icon": "desktop", "x": 1, "y": 2, "probe": "pleada"}
+      ],
+      "edges": [
+        {
+          "id": "amz31",
+          "title": "amz31",
+          "from": "bridge",
+          "to": "exit",
+          "active": {"v4": "api.ipv4.active", "v6": "api.ipv6.active"},
+          "metrics": [
+            {"title": "IPv4 · Состояние", "path": "api.ipv4.amz31.state"},
+            {"title": "IPv4 · Готов", "path": "api.ipv4.amz31.ready"},
+            {"title": "IPv4 · RTT", "path": "api.ipv4.amz31.rtt", "unit": "мс"},
+            {"title": "IPv4 · p95", "path": "api.ipv4.amz31.p95", "unit": "мс"},
+            {"title": "IPv4 · Джиттер", "path": "api.ipv4.amz31.jitter", "unit": "мс"},
+            {"title": "IPv4 · Потери", "path": "api.ipv4.amz31.loss", "unit": "%"},
+            {"title": "IPv4 · Выборка", "path": "api.ipv4.amz31.samples"},
+            {"title": "IPv4 · DNS", "path": "api.ipv4.amz31.dns", "unit": "мс"},
+            {"title": "IPv4 · HTTPS", "path": "api.ipv4.amz31.https"},
+            {"title": "IPv4 · Первый байт", "path": "api.ipv4.amz31.ttfb", "unit": "мс"},
+            {"title": "IPv4 · Рукопожатие", "path": "api.ipv4.amz31.handshake", "unit": "с"},
+            {"title": "IPv6 · Состояние", "path": "api.ipv6.amz31.state"},
+            {"title": "IPv6 · Готов", "path": "api.ipv6.amz31.ready"},
+            {"title": "IPv6 · RTT", "path": "api.ipv6.amz31.rtt", "unit": "мс"},
+            {"title": "IPv6 · p95", "path": "api.ipv6.amz31.p95", "unit": "мс"},
+            {"title": "IPv6 · Джиттер", "path": "api.ipv6.amz31.jitter", "unit": "мс"},
+            {"title": "IPv6 · Потери", "path": "api.ipv6.amz31.loss", "unit": "%"},
+            {"title": "IPv6 · Выборка", "path": "api.ipv6.amz31.samples"},
+            {"title": "IPv6 · DNS", "path": "api.ipv6.amz31.dns", "unit": "мс"},
+            {"title": "IPv6 · HTTPS", "path": "api.ipv6.amz31.https"},
+            {"title": "IPv6 · Первый байт", "path": "api.ipv6.amz31.ttfb", "unit": "мс"},
+            {"title": "IPv6 · Рукопожатие", "path": "api.ipv6.amz31.handshake", "unit": "с"},
+            {"title": "Приём", "path": "api.links.amz31.rx", "format": "bps"},
+            {"title": "Отдача", "path": "api.links.amz31.tx", "format": "bps"}
+          ],
+          "description": "Основной туннель"
+        },
+        {
+          "id": "wgwss",
+          "title": "wgwss",
+          "from": "bridge",
+          "to": "exit",
+          "active": {"v4": "api.ipv4.active", "v6": "api.ipv6.active"},
+          "metrics": [
+            {"title": "IPv4 · Состояние", "path": "api.ipv4.wgwss.state"},
+            {"title": "IPv4 · Готов", "path": "api.ipv4.wgwss.ready"},
+            {"title": "IPv4 · RTT", "path": "api.ipv4.wgwss.rtt", "unit": "мс"},
+            {"title": "IPv4 · p95", "path": "api.ipv4.wgwss.p95", "unit": "мс"},
+            {"title": "IPv4 · Джиттер", "path": "api.ipv4.wgwss.jitter", "unit": "мс"},
+            {"title": "IPv4 · Потери", "path": "api.ipv4.wgwss.loss", "unit": "%"},
+            {"title": "IPv4 · Выборка", "path": "api.ipv4.wgwss.samples"},
+            {"title": "IPv4 · DNS", "path": "api.ipv4.wgwss.dns", "unit": "мс"},
+            {"title": "IPv4 · HTTPS", "path": "api.ipv4.wgwss.https"},
+            {"title": "IPv4 · Первый байт", "path": "api.ipv4.wgwss.ttfb", "unit": "мс"},
+            {"title": "IPv4 · Рукопожатие", "path": "api.ipv4.wgwss.handshake", "unit": "с"},
+            {"title": "IPv6 · Состояние", "path": "api.ipv6.wgwss.state"},
+            {"title": "IPv6 · Готов", "path": "api.ipv6.wgwss.ready"},
+            {"title": "IPv6 · RTT", "path": "api.ipv6.wgwss.rtt", "unit": "мс"},
+            {"title": "IPv6 · p95", "path": "api.ipv6.wgwss.p95", "unit": "мс"},
+            {"title": "IPv6 · Джиттер", "path": "api.ipv6.wgwss.jitter", "unit": "мс"},
+            {"title": "IPv6 · Потери", "path": "api.ipv6.wgwss.loss", "unit": "%"},
+            {"title": "IPv6 · Выборка", "path": "api.ipv6.wgwss.samples"},
+            {"title": "IPv6 · DNS", "path": "api.ipv6.wgwss.dns", "unit": "мс"},
+            {"title": "IPv6 · HTTPS", "path": "api.ipv6.wgwss.https"},
+            {"title": "IPv6 · Первый байт", "path": "api.ipv6.wgwss.ttfb", "unit": "мс"},
+            {"title": "IPv6 · Рукопожатие", "path": "api.ipv6.wgwss.handshake", "unit": "с"},
+            {"title": "Приём", "path": "api.links.wgwss.rx", "format": "bps"},
+            {"title": "Отдача", "path": "api.links.wgwss.tx", "format": "bps"}
+          ],
+          "description": "Резервный туннель"
+        },
+        {
+          "id": "wgts",
+          "title": "wgts",
+          "from": "bridge",
+          "to": "exit",
+          "active": {"v4": "api.ipv4.active", "v6": "api.ipv6.active"},
+          "metrics": [
+            {"title": "IPv4 · Состояние", "path": "api.ipv4.wgts.state"},
+            {"title": "IPv4 · Готов", "path": "api.ipv4.wgts.ready"},
+            {"title": "IPv4 · RTT", "path": "api.ipv4.wgts.rtt", "unit": "мс"},
+            {"title": "IPv4 · HTTPS", "path": "api.ipv4.wgts.https"},
+            {"title": "IPv4 · Первый байт", "path": "api.ipv4.wgts.ttfb", "unit": "мс"},
+            {"title": "IPv4 · Рукопожатие", "path": "api.ipv4.wgts.handshake", "unit": "с"},
+            {"title": "IPv6 · Состояние", "path": "api.ipv6.wgts.state"},
+            {"title": "IPv6 · Готов", "path": "api.ipv6.wgts.ready"},
+            {"title": "IPv6 · RTT", "path": "api.ipv6.wgts.rtt", "unit": "мс"},
+            {"title": "IPv6 · HTTPS", "path": "api.ipv6.wgts.https"},
+            {"title": "IPv6 · Первый байт", "path": "api.ipv6.wgts.ttfb", "unit": "мс"},
+            {"title": "IPv6 · Рукопожатие", "path": "api.ipv6.wgts.handshake", "unit": "с"}
+          ],
+          "description": "WireGuard через Tailscale"
+        },
+        {"id": "awg", "title": "AWG", "from": "clients", "to": "bridge"},
+        {"id": "home", "title": "Домой", "from": "bridge", "to": "router", "status": "api.byIp.10_78_0_33.active"},
+        {"id": "lan1", "title": "LAN", "from": "router", "to": "electra"},
+        {"id": "lan2", "title": "LAN", "from": "router", "to": "pleada"}
+      ],
+      "summary": [{"title": "IPv4", "path": "api.ipv4.active"}, {"title": "IPv6", "path": "api.ipv6.active"}],
+      "charts": [
+        {"title": "Приём", "sum": ["api.links.amz31.rx", "api.links.wgwss.rx"], "format": "bps"},
+        {"title": "Отдача", "sum": ["api.links.amz31.tx", "api.links.wgwss.tx"], "format": "bps"}
+      ],
+      "sla": [
+        {
+          "title": "Маршрут · IPv4",
+          "path": "api.history",
+          "key": "active_ipv4",
+          "description": "Готовность выбранного канала. Блокировка считается отказом. Пакеты — до второго конца выбранного туннеля."
+        },
+        {
+          "title": "Маршрут · IPv6",
+          "path": "api.history",
+          "key": "active_ipv6",
+          "description": "Готовность выбранного канала. Блокировка считается отказом. Пакеты — до второго конца выбранного туннеля."
+        },
+        {
+          "title": "amz31 · IPv4",
+          "path": "api.history",
+          "key": "amz31_ipv4",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        },
+        {
+          "title": "amz31 · IPv6",
+          "path": "api.history",
+          "key": "amz31_ipv6",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        },
+        {
+          "title": "wgwss · IPv4",
+          "path": "api.history",
+          "key": "wgwss_ipv4",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        },
+        {
+          "title": "wgwss · IPv6",
+          "path": "api.history",
+          "key": "wgwss_ipv6",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        },
+        {
+          "title": "wgts · IPv4",
+          "path": "api.history",
+          "key": "wgts_ipv4",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        },
+        {
+          "title": "wgts · IPv6",
+          "path": "api.history",
+          "key": "wgts_ipv6",
+          "description": "Готовность канала по данным контроллера. Пакеты — между концами туннеля."
+        }
+      ]
+    }
+  ]
+}
