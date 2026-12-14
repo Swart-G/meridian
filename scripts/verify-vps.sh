@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 : "${1:?Pass the SSH destination for the entrance VPS}"
 ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8)
 {
-    for name in collect.py serve.py profile.py meridian-collect.service meridian-api.service; do
+    for name in collect.py serve.py profile.py meridian-collect.service meridian-api.service 20-tail.conf; do
         directory=/usr/local/lib/meridian
         if [[ $name == *.service ]]; then directory=/etc/systemd/system; fi
+        if [[ $name == 20-tail.conf ]]; then directory=/etc/systemd/system/meridian-api.service.d; fi
         digest=$(git show "HEAD:service/$name" | sha256sum | cut -d' ' -f1)
         printf '%s  %s/%s\n' "$digest" "$directory" "$name"
     done
@@ -18,6 +19,8 @@ for service in meridian-collect meridian-api; do
     systemctl is-enabled "$service"
 done
 ss -H -ltn 'sport = :8844' | grep -F '10.77.0.1%awg0:8844'
+ss -H -ltn 'sport = :8844' | grep -F '100.67.76.12%tailscale0:8844'
+ss -H -ltn 'sport = :8844' | grep -F 'fd7a:115c:a1e0::192b:4c0d%tailscale0'
 python3 -IB - <<'PY'
 from pathlib import Path
 import json

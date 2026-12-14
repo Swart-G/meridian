@@ -24,6 +24,10 @@ chown root:meridian "$cfg/key.pem" "$cfg/cert.pem" "$cfg/token"
 chmod 640 "$cfg/key.pem" "$cfg/cert.pem" "$cfg/token"
 systemd-analyze verify ./meridian-collect.service ./meridian-api.service
 install -m 644 meridian-collect.service meridian-api.service /etc/systemd/system/
+if [ "${MERIDIAN_ENABLE_TAILSCALE:-0}" = 1 ]; then
+    install -d -m755 /etc/systemd/system/meridian-api.service.d
+    install -m644 20-tail.conf /etc/systemd/system/meridian-api.service.d/20-tail.conf
+fi
 systemctl daemon-reload
 systemctl enable meridian-collect.service meridian-api.service
 systemctl restart meridian-collect.service meridian-api.service
