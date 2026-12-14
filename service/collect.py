@@ -137,11 +137,15 @@ def transit_stats(raw, now):
         checks = row.get("checks")
         if not isinstance(checks, list) or len(checks) != 2 or not all(isinstance(c, dict) for c in checks):
             continue
-        if row.get("active") not in (*order, "block"):
+        third = row.get("tailscale") if raw.get("route_order") == [*order, "wgts"] else None
+        if row.get("active") not in (*order, "block") and not (
+                row.get("active") == "wgts" and isinstance(third, dict)):
             continue
         # active is the installed route. rust_active is only a recommendation.
         result[family] = dict(metrics(row, "switches updated"), active=row["active"],
                               checks=[check(record) for record in checks])
+        if isinstance(third, dict):
+            result[family]["tailscale"] = check(third)
     links = raw.get("links")
     if isinstance(links, list) and len(links) == 2 and all(isinstance(link, dict) for link in links):
         result["links"] = [metrics(link, "rx_bps tx_bps") for link in links]
