@@ -96,4 +96,12 @@ class SnapshotTest {
         assertNull(check.ready)
         assertEquals(41.2, check.rtt)
     }
+
+    @Test fun thirdRoutePreservesBothRustChecks() {
+        val status = transit.replace("\"block\"", """"wgts","tailscale":{"ready":true,"ttfb_ms":220}""")
+        val family = parse(""""transit":$status""").transit!!.ipv6!!
+        assertEquals("wgts", family.active)
+        assertEquals(true, family.checks["wgts"]?.ready)
+        assertEquals(220.0, family.checks["wgts"]?.ttfb)
+    }
 }

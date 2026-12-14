@@ -89,14 +89,18 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun changeProfile(action: () -> Profile?) {
+    private fun changeProfile(importing: Boolean = false, action: () -> Profile?) {
         if (!ready && state.busy) return
         ready = false
         poll?.cancel()
         state = state.copy(busy = true, profileWarning = null)
         viewModelScope.launch {
             try {
-                gateway = withContext(Dispatchers.IO) { action()?.let(::Gateway) }
+                val profile = withContext(Dispatchers.IO) { action() }
+                gateway = withContext(Dispatchers.IO) { profile?.let(::Gateway) }
+                if (importing && profile != null && profile.tail.isNotEmpty()) {
+                    save(Routes(Access.TAIL, profile.tail))
+                }
                 state = ScreenData(routes = state.routes, configured = gateway != null)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -108,7 +112,7 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importFile(uri: Uri) = changeProfile { vault.importFile(uri) }
+    fun importFile(uri: Uri) = changeProfile(importing = true) { vault.importFile(uri) }
     fun forget() = changeProfile { vault.remove(); null }
 
     fun save(routes: Routes) {

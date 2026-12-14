@@ -60,7 +60,7 @@ fun Dashboard(state: ScreenData, go: (String) -> Unit, pick: () -> Unit) {
             listOf("IPv4" to transit?.ipv4, "IPv6" to transit?.ipv6).forEachIndexed { index, (ip, family) ->
                 val path = family?.active
                 val check = family?.checks?.get(path)
-                val color = when (path) { "amz31" -> Mint; "wgwss" -> Blue; "block" -> Rose; else -> Muted }
+                val color = when (path) { "amz31" -> Mint; "wgwss" -> Blue; "wgts" -> Amber; "block" -> Rose; else -> Muted }
                 val route = when(path) { "block" -> "Блокировка"; null -> "Нет данных"; else -> path }
                 if (index != 0) HorizontalDivider(color = Line)
                 Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +80,7 @@ fun Dashboard(state: ScreenData, go: (String) -> Unit, pick: () -> Unit) {
             }
         }
         if (state.history.isNotEmpty()) {
-            Heading("Трафик между VPS")
+            Heading("Трафик amz31 и wgwss")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Traffic("Приём", state.history.map { it.rx }, Mint, Modifier.weight(1f))
                 Traffic("Отдача", state.history.map { it.tx }, Blue, Modifier.weight(1f))
@@ -144,7 +144,8 @@ fun NodeDetails(id: String, state: ScreenData, go: (String) -> Unit) {
         PanelBox {
             Heading("Входной VPS")
             Fact("Подключение", state.path.title)
-            Fact("Адрес", "${state.routes.address(state.path)}:$SERVICE_PORT")
+            val ip = state.reading.address ?: state.routes.address(state.path)
+            if (':' in ip) Hint("[$ip]:$SERVICE_PORT") else Fact("Адрес", "$ip:$SERVICE_PORT")
             Fact("Запрос к API", state.reading.elapsedMs?.let { "$it мс" } ?: "—")
             data?.let { Fact("Снимок", clockTime(it.updated)) }
             state.reading.error?.let { Hint(it, Rose) }

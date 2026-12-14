@@ -160,6 +160,9 @@ fun Topology(
                 }
             }
         }
+        val wgts = listOfNotNull("IPv4".takeIf { v4 == "wgts" }, "IPv6".takeIf { v6 == "wgts" })
+        if (wgts.isNotEmpty()) Text("Bridge → wgts → Exit  ·  " + wgts.joinToString(" и "),
+            color = Amber, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
         val blocked = listOfNotNull(
             "IPv4".takeIf { v4 == "block" },
             "IPv6".takeIf { v6 == "block" }

@@ -20,11 +20,28 @@ class TransportTest {
         assertEquals("100.71.87.116", targets(Access.TAIL).single().ip)
     }
 
+    @Test fun liveViaTailnet() {
+        val file = System.getenv("MERIDIAN_TAIL_PROFILE")
+        assumeTrue(file != null)
+        val profile = Profile.read(File(file!!).readBytes())
+        val result = kotlinx.coroutines.runBlocking {
+            Gateway(profile).fetch(Routes(Access.TAIL, profile.tail))
+        }
+        assertEquals(result.error, Access.TAIL, result.path)
+        assertTrue(result.address in listOf(profile.tail6, profile.tail))
+        assertNotNull(result.data?.peers)
+        assertNotNull(result.data?.transit?.ipv4?.checks?.get("wgts"))
+    }
+
     @Test fun liveThroughLocalForward() {
         val file = System.getenv("MERIDIAN_PROFILE")
         assumeTrue(file != null)
         val bytes = File(file!!).readBytes()
         val profile = Profile.read(bytes)
+        val fields = org.json.JSONObject(String(bytes))
+        assertEquals(fields.optString("tailscale", ""), profile.tail)
+        fields.put("tailscale", "192.168.0.10")
+        assertThrows(IllegalArgumentException::class.java) { Profile.read(fields.toString().toByteArray()) }
         val result = Gateway(profile).request("127.0.0.1", 19844)
         assertNotNull(result.bridge)
         assertNotNull(result.peers)

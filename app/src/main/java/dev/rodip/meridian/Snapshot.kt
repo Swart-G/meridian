@@ -127,8 +127,11 @@ private fun JSONObject.transit(at: Long): Transit? {
 private fun JSONObject.family(at: Long, order: List<String>): Family? {
     if (!fresh(at)) return null
     val active = opt("active") as? String ?: return null
-    if (active !in order && active != "block") return null
-    return Family(active, counter("switches"), byPath("checks", order) { it.checkMetrics() })
+    val third = optJSONObject("tailscale")?.checkMetrics()
+    if (active !in order && active != "block" && !(active == "wgts" && third != null)) return null
+    val checks = byPath("checks", order) { it.checkMetrics() }.toMutableMap()
+    if (third != null) checks["wgts"] = third
+    return Family(active, counter("switches"), checks)
 }
 
 private fun <T> JSONObject.byPath(key: String, order: List<String>, read: (JSONObject) -> T): Map<String, T> {

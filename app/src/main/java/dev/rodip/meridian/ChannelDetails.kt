@@ -51,6 +51,7 @@ fun ChannelDetails(transit: Transit?) {
                 val route = when (data?.active) {
                     PRIMARY -> ChannelValue(PRIMARY, mint)
                     BACKUP -> ChannelValue(BACKUP, blue)
+                    "wgts" -> ChannelValue("wgts", amber)
                     "block" -> ChannelValue("Блокировка", red)
                     else -> ChannelValue("Нет данных", muted)
                 }
@@ -86,6 +87,15 @@ fun ChannelDetails(transit: Transit?) {
             }
             if (family.checks.isNotEmpty()) {
                 ChannelTable(family.active, checks(family))
+                family.checks["wgts"]?.let { ts ->
+                    PanelBox {
+                        Heading(if (family.active == "wgts") "● wgts · Tailscale" else "wgts · Tailscale")
+                        Fact("Готовность", when (ts.ready) { true -> "Готов"; false -> "Недоступен"; null -> "—" })
+                        Fact("HTTPS", when (ts.https) { true -> "Да"; false -> "Нет"; null -> "—" })
+                        Fact("TTFB", ts.ttfb?.let { number(it) + " мс" } ?: "—")
+                        Fact("Рукопожатие", ts.handshake?.let { "$it с назад" } ?: "—")
+                    }
+                }
             }
         }
 
@@ -102,7 +112,7 @@ fun ChannelDetails(transit: Transit?) {
                     ChannelMetric("Приём", speed(main?.rx), speed(spare?.rx)),
                     ChannelMetric("Отдача", speed(main?.tx), speed(spare?.tx))
                 ))
-                Text("Скорость указана суммарно по IPv4 и IPv6 для каждого туннеля.", color = muted,
+                Text("Сумма IPv4 и IPv6 для двух каналов. Контроллер не передаёт скорость wgts.", color = muted,
                     fontSize = 13.sp, lineHeight = 18.sp)
             }
         }

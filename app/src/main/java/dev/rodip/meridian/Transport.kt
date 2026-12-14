@@ -46,7 +46,7 @@ data class Routes(val mode: Access = Access.AWG, val tail: String = "") {
     fun address(path: Access) = if (path == Access.TAIL) tail else GATEWAY
 }
 
-class Profile private constructor(val certificate: X509Certificate, val token: String) {
+class Profile private constructor(val certificate: X509Certificate, val token: String, val tail: String, val tail6: String) {
     companion object {
         fun read(bytes: ByteArray): Profile {
             require(bytes.size in 128..16384)
@@ -60,7 +60,15 @@ class Profile private constructor(val certificate: X509Certificate, val token: S
                 .generateCertificate(pem.byteInputStream()) as X509Certificate
             cert.checkValidity()
             require(cert.subjectAlternativeNames?.any { it[0] == 2 && it[1] == SERVICE_NAME } == true)
-            return Profile(cert, token)
+            val tail = obj.optString("tailscale", "")
+            require(tail.isEmpty() || validTail(tail))
+            val tail6 = obj.optString("tailscale6", "")
+            if (tail6.isNotEmpty()) {
+                require(tail.isNotEmpty() && tail6.startsWith("fd7a:115c:a1e0:"))
+                require(tail6.matches(Regex("[a-f0-9:]{15,39}")) &&
+                    InetAddress.getByName(tail6) is java.net.Inet6Address)
+            }
+            return Profile(cert, token, tail, tail6)
         }
     }
 }
@@ -87,7 +95,10 @@ class Gateway(private val profile: Profile) {
     }
 
     internal fun request(ip: String, port: Int = SERVICE_PORT): Snapshot {
-        val address = InetAddress.getByAddress(ip.split('.').map { it.toInt().toByte() }.toByteArray())
+        val address = if (':' in ip) {
+            require(ip == profile.tail6)
+            InetAddress.getByName(ip)
+        } else InetAddress.getByAddress(ip.split('.').map { it.toInt().toByte() }.toByteArray())
         val client = base.newBuilder().dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 require(hostname == SERVICE_NAME)
@@ -107,19 +118,25 @@ class Gateway(private val profile: Profile) {
 
     suspend fun fetch(routes: Routes): Reading = withContext(Dispatchers.IO) {
         var problem = ""
-        for (path in routes.paths()) {
+        val endpoints = routes.paths().flatMap { path ->
+            val primary = routes.address(path)
+            if (path == Access.TAIL && primary == profile.tail && profile.tail6.isNotEmpty())
+                listOf(path to profile.tail6, path to primary)
+            else listOf(path to primary)
+        }
+        for ((path, ip) in endpoints) {
             ensureActive()
             try {
                 val started = System.nanoTime()
-                val data = request(routes.address(path))
-                return@withContext Reading(path, data, (System.nanoTime() - started) / 1_000_000)
+                val data = request(ip)
+                return@withContext Reading(path, data, (System.nanoTime() - started) / 1_000_000, address = ip)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 val why = when (e) {
                     is SSLException -> "Проверка TLS не пройдена. Проверьте профиль и часы."
                     is HttpFailure -> when (e.status) {
                         401 -> "Сервер отклонил профиль. Импортируйте актуальный файл."
-                        403 -> "Нет доступа к домашней сети. Проверьте разрешение в боте."
+                        403 -> "Доступ запрещён. Проверьте разрешение для устройства."
                         503 -> "Сборщик не обновил метрики."
                         else -> "Ответ сервера ${e.status}"
                     }
@@ -128,7 +145,7 @@ class Gateway(private val profile: Profile) {
                     is java.io.IOException -> "Сервер недоступен. Проверьте подключение к VPN."
                     else -> "Не удалось прочитать данные службы."
                 }
-                problem += (if (problem.isEmpty()) "" else "\n") + path.title + " · " + why
+                problem += (if (problem.isEmpty()) "" else "\n") + path.title + (if (':' in ip) " IPv6" else " IPv4") + " · " + why
                 // An explicit refusal must not be bypassed via a different transport.
                 if (e !is java.io.IOException || e is SSLException) break
             }
@@ -142,6 +159,7 @@ data class Reading(
     val data: Snapshot? = null,
     val elapsedMs: Long? = null,
     val error: String? = null,
+    val address: String? = null,
 )
 
 data class Target(val id: String, val title: String, val ip: String, val port: Int, val peer: String?)

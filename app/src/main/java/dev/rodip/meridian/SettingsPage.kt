@@ -23,8 +23,8 @@ fun ImportButton(pick: () -> Unit, configured: Boolean = false) {
 
 @Composable
 fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (Routes) -> Unit, forget: () -> Unit) {
-    var mode by rememberSaveable { mutableStateOf(state.routes.mode) }
-    var tail by rememberSaveable { mutableStateOf(state.routes.tail) }
+    var mode by rememberSaveable(state.routes) { mutableStateOf(state.routes.mode) }
+    var tail by rememberSaveable(state.routes) { mutableStateOf(state.routes.tail) }
     var confirm by rememberSaveable { mutableStateOf(false) }
     var saved by rememberSaveable { mutableStateOf(false) }
     val valid = (tail.isEmpty() && mode != Access.TAIL) || validTail(tail)
@@ -56,14 +56,14 @@ fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (Routes) -> Unit, fo
                         selectedLabelColor = Mint, labelColor = Ink))
             }
         }
-        Fact("Входной VPS", "$GATEWAY:$SERVICE_PORT")
+        Fact("AWG · Bridge", "$GATEWAY:$SERVICE_PORT")
         if (mode != Access.AWG || tail.isNotEmpty()) {
             OutlinedTextField(tail, { tail = it.trim().replace(',', '.').take(15); saved = false },
                 label = { Text("IPv4 сервера в Tailscale") }, singleLine = true,
                 isError = !valid, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             if (!valid) Hint("Нужен адрес из диапазона 100.64.0.0 – 100.127.255.255.", Amber)
-            Hint("Укажите адрес после подключения VPS к Tailscale и включения на нём службы метрик для этой сети.")
+            Hint("Включите Tailscale на телефоне. Для адреса из профиля сначала проверяется IPv6, если он указан, затем IPv4.")
         }
         if (mode == Access.AUTO) Hint("Сначала AWG, затем Tailscale при сетевой ошибке. Если адрес не указан, используется только AWG.")
         Button(onClick = { save(Routes(mode, tail)); saved = true }, modifier = Modifier.fillMaxWidth(),
