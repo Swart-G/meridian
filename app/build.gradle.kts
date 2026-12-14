@@ -51,6 +51,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation:1.7.8")
     implementation("androidx.compose.material:material-icons-core:1.6.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okio:okio:3.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20160810")
     testImplementation("org.robolectric:robolectric:4.16.1")
