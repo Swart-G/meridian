@@ -1,0 +1,32 @@
+[Unit]
+Description=Meridian VPN metrics snapshot
+After=network.target awg-peer-acl.service
+
+[Service]
+Type=simple
+Group=meridian
+RuntimeDirectory=meridian
+RuntimeDirectoryMode=0750
+UMask=0027
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/meridian/collect.py /run/meridian/snapshot.json --allow-file /run/meridian/allow --interval 5
+Restart=on-failure
+RestartSec=5
+Nice=10
+MemoryMax=64M
+CPUQuota=8%
+TasksMax=8
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET
+IPAddressDeny=any
+InaccessiblePaths=-/etc/amnezia -/var/lib/xray-tg-bot -/etc/meridian
+
+[Install]
+WantedBy=multi-user.target
