@@ -39,6 +39,10 @@ class Access(unittest.TestCase):
         self.assertEqual(self.request(QUERY + b'Authorization: Bearer abc'), (401, b''))
         self.assertEqual(self.request(b'GET /v1/snapshot HTTP/1.1\r\n\r\n', network='local'), (401, b''))
 
+    def test_tailnet_ipv6(self):
+        self.assertEqual(self.request(network='tailscale', source='fd7a:115c:a1e0::2')[0], 200)
+        self.assertEqual(self.request(network='tailscale', source='2001:db8::1')[0], 403)
+
     def test_expiry(self):
         os.utime(self.data / 'snapshot.json', (0, 0))
         self.assertEqual(self.request(), (503, b''))

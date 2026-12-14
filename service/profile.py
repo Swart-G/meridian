@@ -11,5 +11,6 @@ config = Path('/etc/meridian')
 environment = subprocess.check_output(['systemctl', 'show', '-p', 'Environment', '--value',
                                        'meridian-api'], text=True).split()
 tail = next((v.split('=', 1)[1] for v in environment if v.startswith('MERIDIAN_TAILSCALE=')), '')
-print(json.dumps(dict(version=1, tailscale=tail, awg='10.77.0.1', token=(config/'token').read_text().strip(),
+tail6 = next((v.split('=', 1)[1] for v in environment if v.startswith('MERIDIAN_TAILSCALE6=')), '')
+print(json.dumps(dict(version=1, tailscale=tail, tailscale6=tail6, awg='10.77.0.1', token=(config/'token').read_text().strip(),
                       certificate=(config/'cert.pem').read_text())))

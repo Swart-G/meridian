@@ -62,6 +62,15 @@ class ProbeTest(unittest.TestCase):
         self.assertNotIn("hidden", json.dumps(sample))
         return sample
 
+    def test_wgts_active(self):
+        raw = transport()
+        raw["route_order"] = ["amz31", "wgwss", "wgts"]
+        raw["ipv6"].update(active="wgts", tailscale={"ready": True, "reason": "hidden"})
+        result = collect.transit_stats(raw, NOW)
+        self.assertEqual(result["ipv6"]["active"], "wgts")
+        self.assertEqual(result["ipv6"]["tailscale"], {"ready": True})
+        self.assertEqual(len(result["ipv6"]["checks"]), 2)
+
     def test_complete_bridge(self):
         sample = self.probe()
         self.assertEqual(sample["hosts"], {"bridge": HOST})

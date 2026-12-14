@@ -24,7 +24,8 @@ def reply(headers, secret, source, transport):
         if not fresh(acl, 15) or source not in acl.read_text().splitlines():
             return 403, b''
     elif transport == 'tailscale':
-        if ipaddress.IPv4Address(source) not in ipaddress.IPv4Network('100.64.0.0/10'):
+        if not any(ipaddress.ip_address(source) in ipaddress.ip_network(net)
+                   for net in ('100.64.0.0/10', 'fd7a:115c:a1e0::/48')):
             return 403, b''
     elif transport != 'local':
         return 403, b''
@@ -86,9 +87,15 @@ async def main():
             raise ValueError('invalid Tailscale IP')
         bindings.append(('tailscale', 'tailscale0', tail))
 
+    tail6 = os.environ.get('MERIDIAN_TAILSCALE6')
+    if tail6:
+        if ipaddress.IPv6Address(tail6) not in ipaddress.IPv6Network('fd7a:115c:a1e0::/48'):
+            raise ValueError('invalid Tailscale IPv6')
+        bindings.append(('tailscale', 'tailscale0', tail6))
+
     async def listen(transport, interface, address):
         while True:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
             try:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b'\0')
