@@ -52,9 +52,15 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core:1.6.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okio:okio:3.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20160810")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.compose.ui:ui-test-junit4:1.7.8")
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.8")
+}
+
+tasks.withType<Test>().configureEach {
+    // Opt-in TLS integration tests use a private SSH forward, never a bundled profile.
+    if (System.getenv("MERIDIAN_PROFILE") != null) outputs.upToDateWhen { false }
 }
