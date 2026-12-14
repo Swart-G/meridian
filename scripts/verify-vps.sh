@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 : "${1:?Pass the SSH destination for the entrance VPS}"
 ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8)
 {
-    for name in collect.py serve.py profile.py meridian-collect.service meridian-api.service 20-tail.conf; do
+    for name in collect.py serve.py profile.py history.py history.json meridian-history.service meridian-collect.service meridian-api.service 20-tail.conf; do
         directory=/usr/local/lib/meridian
         if [[ $name == *.service ]]; then directory=/etc/systemd/system; fi
         if [[ $name == 20-tail.conf ]]; then directory=/etc/systemd/system/meridian-api.service.d; fi
@@ -14,7 +14,7 @@ ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8)
     done
 } | ssh "${ssh_opts[@]}" "$1" 'sha256sum --check -'
 ssh "${ssh_opts[@]}" "$1" 'bash -se' <<'REMOTE'
-for service in meridian-collect meridian-api; do
+for service in meridian-collect meridian-api meridian-history; do
     systemctl is-active "$service"
     systemctl is-enabled "$service"
 done
@@ -48,6 +48,8 @@ snapshot = json.loads(data)
 assert snapshot['version'] == 1
 assert 0 <= time.time() - snapshot['updated'] < 20
 assert 'bridge' in snapshot['hosts']
+assert 0 <= time.time() - snapshot['history']['updated'] <= 90
+print('History channels:', len(snapshot['history']['series']))
 assert all(set(p) == {'ip', 'handshake', 'rx', 'tx'} for p in snapshot['peers'])
 print('TLS OK, 401/200, peers', len(snapshot['peers']))
 print('Active paths:', {k: snapshot.get('transit', {}).get(k, {}).get('active') for k in ('ipv4','ipv6')})

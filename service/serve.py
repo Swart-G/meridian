@@ -2,6 +2,7 @@
 """Read-only, bounded HTTPS endpoint on the VPN. Runs without privileges."""
 import asyncio
 import hmac
+import json
 import ipaddress
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import time
 DATA = Path('/run/meridian')
 CONFIG = Path('/etc/meridian')
 PORT = 8844
+HISTORY = Path('/var/lib/meridian-history/history.json')
 
 
 def fresh(path, max_age):
@@ -39,7 +41,17 @@ def reply(headers, secret, source, transport):
     path = DATA / 'snapshot.json'
     if not fresh(path, 20):
         return 503, b''
-    return 200, path.read_bytes()
+    data = path.read_bytes()
+    try:
+        if fresh(HISTORY, 90) and HISTORY.stat().st_size <= 65536:
+            snapshot = json.loads(data)
+            history = json.loads(HISTORY.read_bytes())
+            if 0 <= time.time() - history['updated'] <= 90:
+                snapshot['history'] = history
+                data = json.dumps(snapshot, separators=(',', ':')).encode()
+    except (OSError, TypeError, KeyError, ValueError):
+        pass  # The live snapshot remains available if the sampler stops.
+    return 200, data
 
 
 async def handle(reader, writer, secret, transport):
