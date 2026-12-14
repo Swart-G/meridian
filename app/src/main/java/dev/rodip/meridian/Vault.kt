@@ -39,7 +39,7 @@ class Vault(private val context: Context) {
         return parse(cipher.doFinal(bytes, 12, bytes.size - 12))
     }
 
-    fun importFile(uri: Uri): Profile {
+    fun importFile(uri: Uri): Pair<Profile, Network> {
         require(uri.scheme == "content")
         val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { stream ->
             val buffer = ByteArray(PROFILE_LIMIT + 1)
@@ -52,6 +52,8 @@ class Vault(private val context: Context) {
             buffer.copyOf(size)
         }
         val profile = parse(bytes)
+        // Validate the trust stores and connection settings before replacing the active file.
+        val client = Network(profile)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         require(cipher.iv.size == 12)
@@ -64,7 +66,7 @@ class Vault(private val context: Context) {
             file.failWrite(out)
             throw e
         }
-        return profile
+        return profile to client
     }
 
     fun remove() {

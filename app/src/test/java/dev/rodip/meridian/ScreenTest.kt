@@ -72,6 +72,25 @@ class ScreenTest {
         picture("compact-access")
     }
 
+    @Test fun customHistoryWithoutVpn() {
+        val raw = """{"version":2,"title":"Radio","data":{"history":{"step":30,"updated":1800000000,
+              "series":{"wifi":{"3600":[[1,1,1,0],[39,1,39,39]],"86400":[[20,0,20,20]],
+              "604800":[[1000,10,998,998]]}}}},
+              "graphs":[{"id":"local","title":"Кампус","nodes":[{"id":"w","title":"Wi-Fi"}],
+                "sla":[{"title":"Внутренний","path":"data.history","key":"wifi"}]}]}"""
+        show(ScreenData(Profile.read(raw.toByteArray())))
+        ui.onNodeWithText("SLA").performClick()
+        ui.onNodeWithText("97,5 %").assertExists()
+        ui.onNodeWithText("5 %").assertExists()
+        ui.onNodeWithContentDescription("История потерь и отказов").performTouchInput { click(topLeft) }
+        ui.onNodeWithText("Успешно 0 из 1 · Потеряно 1 из 1").assertExists()
+        ui.onNodeWithText("Сутки").performClick()
+        ui.onNodeWithText("0 из 20 потеряно").assertExists()
+        ui.onNodeWithText("Неделя").performClick()
+        ui.onNodeWithText("10 из 1000 потеряно").assertExists()
+        ui.onNodeWithText("1 %").assertExists()
+    }
+
     @Test fun liveUI() {
         val file = System.getenv("MERIDIAN_TAIL_PROFILE")
         Assume.assumeTrue(file != null)
@@ -108,7 +127,7 @@ class ScreenTest {
             ui.onNodeWithText("Покрытие пакетами").assertExists()
         }
         ui.onNodeWithText("wgts · IPv6").performScrollTo().performClick()
-        ui.onNodeWithText("Потери пакетов").performScrollTo()
+        ui.onNodeWithText("Неделя").assertIsDisplayed()
         picture("week")
         ui.onNodeWithText("Доступ").performClick()
         ui.onNodeWithText("Удалить профиль с телефона").performClick()

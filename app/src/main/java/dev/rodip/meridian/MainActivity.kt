@@ -128,8 +128,9 @@ fun MeridianScreen(
                 }
             }
             key(profile, page, graphId, selected) {
+                val scroll = rememberScrollState()
                 Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp),
+                    .verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (page == "settings") SettingsPage(state, pick, save, forget)
                     else if (graph == null) Welcome(state, pick)
@@ -151,7 +152,7 @@ fun MeridianScreen(
                         when (page) {
                             "map" -> Dashboard(state, graph, { selected = it }, { go("sla") })
                             "links" -> Connections(state, graph, graph.edges) { selected = it }
-                            "sla" -> HistoryPage(state, graph)
+                            "sla" -> HistoryPage(state, graph, scroll)
                         }
                     }
                 }

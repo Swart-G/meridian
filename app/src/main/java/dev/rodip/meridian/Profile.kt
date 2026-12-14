@@ -23,7 +23,7 @@ data class Item(val id: String, val title: String, val description: String, val 
                 val x: Int, val y: Int, val status: String?, val probe: String?,
                 val metrics: List<Metric>, val members: Members?, val caption: Metric?,
                 val from: String?, val to: String?, val directed: Boolean,
-                val active: Map<String, String>, val match: String)
+                val active: Map<String, String>, val match: String, val bendX: Int, val bendY: Int)
 data class Series(val title: String, val path: String, val key: String, val description: String)
 data class Graph(val id: String, val title: String, val nodes: List<Item>, val edges: List<Item>,
                  val summary: List<Metric>, val charts: List<Metric>, val sla: List<Series>)
@@ -225,7 +225,8 @@ private class Parser(val root: JSONObject) {
             if (o.has("caption")) metric(o.getJSONObject("caption")) else null,
             if (edge) o.str("from") else null, if (edge) o.str("to") else null,
             if (o.has("directed")) o.get("directed") as Boolean else false,
-            active.keys().asSequence().associateWith { path(active.str(it)) }, o.str("match", id))
+            active.keys().asSequence().associateWith { path(active.str(it)) }, o.str("match", id),
+            o.limit("bendX", 0, -512..512), o.limit("bendY", 0, -512..512))
     }
 
     private fun graph(o: JSONObject): Graph {

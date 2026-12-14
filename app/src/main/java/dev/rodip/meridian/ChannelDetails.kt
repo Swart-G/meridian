@@ -3,7 +3,6 @@ package dev.rodip.meridian
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,6 +15,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -31,7 +31,8 @@ private fun stamp(at: Long): String = Instant.ofEpochSecond(at)
     .atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM · HH:mm"))
 
 @Composable
-fun HistoryPage(state: ScreenData, graph: Graph) {
+fun HistoryPage(state: ScreenData, graph: Graph, scroll: ScrollState) {
+    val scope = rememberCoroutineScope()
     var period by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val seconds = listOf(3600, 86400, 604800)[period]
@@ -40,9 +41,7 @@ fun HistoryPage(state: ScreenData, graph: Graph) {
     val window = windows[selected]
     Choices(listOf("Час", "Сутки", "Неделя"), period) { period = it }
     PanelBox {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Heading(series.title)
-        }
+        Heading(series.title)
         if (window == null) Hint("Нет свежей истории за выбранный период.")
         else {
             val t = window.total
@@ -78,7 +77,10 @@ fun HistoryPage(state: ScreenData, graph: Graph) {
         graph.sla.forEachIndexed { index, s ->
             val total = windows[index]?.total
             val color = if (index == selected) Mint else Ink
-            Row(Modifier.fillMaxWidth().clickable { selected = index }.heightIn(min = 36.dp),
+            Row(Modifier.fillMaxWidth().clickable {
+                selected = index
+                scope.launch { scroll.animateScrollTo(0) }
+            }.heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(s.title, Modifier.weight(1.35f), color = color, fontSize = 13.sp)
                 Text(percent(total?.availability), Modifier.weight(1f), color = color, fontSize = 13.sp)
@@ -106,7 +108,7 @@ private fun Timeline(window: Window, seconds: Int) {
     }
     Canvas(Modifier.fillMaxWidth().height(64.dp)
         .semantics { contentDescription = "История потерь и отказов" }
-        .pointerInput(window.at) {
+        .pointerInput(window.at, index) {
             detectTapGestures { point ->
                 val i = (point.x / size.width * window.bins.size).toInt().coerceIn(window.bins.indices)
                 selectedAt = if (index == i) null else start + i * width
@@ -133,7 +135,16 @@ private fun Timeline(window: Window, seconds: Int) {
         Text(stamp(start), color = Muted, fontSize = 11.sp)
         Text(stamp(window.at), color = Muted, fontSize = 11.sp)
     }
-    if (selected == null) Text("Нажмите на интервал · ${width / 60} мин", color = Muted, fontSize = 12.sp)
-    else Text(stamp(start + width * index) + "   SLA " + percent(selected.availability) +
-        "   Потери " + percent(selected.loss), color = Ink, fontSize = 12.sp)
+    val span = when {
+        width % 3600 == 0 -> "${width / 3600} ч"
+        width % 60 == 0 -> "${width / 60} мин"
+        else -> "$width с"
+    }
+    if (selected == null) Text("Нажмите на интервал · $span", color = Muted, fontSize = 12.sp)
+    else {
+        Text(stamp(start + width * index) + "   SLA " + percent(selected.availability) +
+            "   Потери " + percent(selected.loss), color = Ink, fontSize = 12.sp)
+        Text("Успешно ${selected.up} из ${selected.checks} · Потеряно ${selected.lost} из ${selected.sent}",
+            color = Muted, fontSize = 12.sp)
+    }
 }

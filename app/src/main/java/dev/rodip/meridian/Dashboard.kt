@@ -29,7 +29,7 @@ fun Welcome(state: ScreenData, pick: () -> Unit) {
 @Composable
 fun Dashboard(state: ScreenData, graph: Graph, open: (String) -> Unit, sla: () -> Unit) {
     Topology(graph.nodes.map(state::node), graph.edges.map(state::node), open)
-    if (graph.summary.isNotEmpty()) PanelBox {
+    if (graph.summary.isNotEmpty() || graph.sla.isNotEmpty()) PanelBox {
         graph.summary.chunked(2).forEach { metrics ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (m in metrics) {
@@ -41,14 +41,20 @@ fun Dashboard(state: ScreenData, graph: Graph, open: (String) -> Unit, sla: () -
             }
         }
         graph.sla.firstOrNull()?.let { series ->
-            HorizontalDivider(color = Line)
+            if (graph.summary.isNotEmpty()) HorizontalDivider(color = Line)
             val h = series.window(state.values, 3600)
+            val qualifier = if (h != null && (h.total.checks < h.expected || h.total.sent < h.expected))
+                " · неполный час" else " · час"
             Row(Modifier.fillMaxWidth().clickable(onClick = sla).heightIn(min = 40.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${series.title} · час", fontSize = 12.sp, color = Muted)
+                    Text(series.title + qualifier, fontSize = 12.sp, color = Muted)
                     Text("SLA ${percent(h?.total?.availability)}   Потери ${percent(h?.total?.loss)}",
-                        fontSize = 14.sp, color = if (h == null) Muted else Mint)
+                        fontSize = 14.sp, color = when {
+                            h == null -> Muted
+                            h.total.lost > 0 || h.total.up < h.total.checks -> Amber
+                            else -> Mint
+                        })
                 }
                 Arrow()
             }
@@ -102,7 +108,9 @@ fun Connections(state: ScreenData, graph: Graph, items: List<Item>, open: (Strin
                     Text(edge.title, color = Ink, fontWeight = FontWeight.Medium)
                     Text(graph.ends(edge), color = Muted, fontSize = 12.sp)
                 }
-                if (edge.active.isNotEmpty()) Text(if (n.active.isEmpty()) "Резерв" else n.subtitle,
+                if (edge.active.isNotEmpty() || edge.probe != null || edge.status != null)
+                    Text(if (edge.active.isNotEmpty() && n.active.isEmpty() &&
+                        edge.active.values.all { state.values.resolve(it) != null }) "Резерв" else n.subtitle,
                     Modifier.widthIn(max = 108.dp), color = n.health.tint, fontSize = 13.sp)
                 Arrow()
             }

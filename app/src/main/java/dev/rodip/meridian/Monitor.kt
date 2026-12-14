@@ -2,6 +2,7 @@ package dev.rodip.meridian
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.core.content.edit
@@ -45,7 +46,7 @@ class Monitor(app: Application) : AndroidViewModel(app) {
     var state by mutableStateOf(ScreenData())
         private set
 
-    init { changeProfile { vault.load() } }
+    init { changeProfile { vault.load()?.let { it to Network(it) } } }
 
     fun foreground(start: Boolean) {
         visible = start
@@ -59,17 +60,14 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun changeProfile(importing: Boolean = false, action: () -> Profile?) {
+    private fun changeProfile(importing: Boolean = false, action: () -> Pair<Profile, Network>?) {
         if (changing) return
         changing = true
         poll?.cancel()
         state = state.copy(busy = true, profileWarning = null)
         viewModelScope.launch {
             try {
-                val (profile, client) = withContext(Dispatchers.IO) {
-                    val parsed = action()
-                    parsed to parsed?.let(::Network)
-                }
+                val (profile, client) = withContext(Dispatchers.IO) { action() } ?: (null to null)
                 network = client
                 val last = prefs.getString("mode", "")?.let { if (it == "AUTO") AUTO else it }
                 val mode = if (!importing && profile?.choices?.any { it.id == last } == true) last!!
@@ -102,25 +100,33 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         val profile = state.profile ?: return
         poll?.cancel()
         poll = viewModelScope.launch {
-            var manual = force
+            var nextRead = 0L
+            val previousAge = (System.currentTimeMillis() / 1000) - (state.probes.values.minOfOrNull { it.at } ?: 0L)
+            var nextProbe = if (force || previousAge !in 0L until profile.probeInterval.toLong()) 0L
+                else SystemClock.elapsedRealtime() + (profile.probeInterval - previousAge) * 1000
             while (isActive) {
+                val tick = SystemClock.elapsedRealtime()
                 state = state.copy(busy = true)
-                val result = client.read(state.mode)
-                ensureActive()
-                val now = System.currentTimeMillis() / 1000
-                val next = state.sample(result, now)
-                val pathChanged = state.path != next.path
-                state = if (pathChanged) next.copy(probes = emptyMap()) else next
-                if (manual || pathChanged || state.probes.isEmpty() ||
-                    state.probes.any { now - it.value.at !in 0L until profile.probeInterval.toLong() }) {
-                    val probes = client.probe(requireNotNull(next.path))
+                if (tick >= nextRead) {
+                    val result = client.read(state.mode)
+                    ensureActive()
+                    val next = state.sample(result, System.currentTimeMillis() / 1000)
+                    if (state.path != next.path) {
+                        nextProbe = 0L
+                        state = next.copy(probes = emptyMap())
+                    } else state = next
+                    nextRead = if (profile.sources.isEmpty()) Long.MAX_VALUE else tick + 1000L * profile.interval
+                }
+                if (SystemClock.elapsedRealtime() >= nextProbe) {
+                    val probes = client.probe(requireNotNull(state.path))
                     ensureActive()
                     state = state.copy(probes = probes)
+                    nextProbe = if (profile.probes.isEmpty()) Long.MAX_VALUE else tick + 1000L * profile.probeInterval
                 }
                 state = state.copy(busy = false)
-                manual = false
-                if (profile.sources.isEmpty() && profile.probes.isEmpty()) break
-                delay(1000L * minOf(profile.interval, profile.probeInterval))
+                val wake = minOf(nextRead, nextProbe)
+                if (wake == Long.MAX_VALUE) break
+                delay((wake - SystemClock.elapsedRealtime()).coerceAtLeast(1000L))
             }
         }
     }

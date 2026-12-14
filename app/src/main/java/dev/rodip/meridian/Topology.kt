@@ -42,13 +42,16 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
     val columns = nodes.maxOf { it.item.x } + 1
     val rows = nodes.maxOf { it.item.y } + 1
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(Panel).border(1.dp, Line, shape)) {
-        val width = maxOf(maxWidth.value, (columns - 1) * 168f + 112f)
-        val height = rows * 144f + 6f
-        val step = (width - 112f) / (columns - 1).coerceAtLeast(1)
+        val bundles = links.groupBy { setOf(it.item.from, it.item.to) }
+        val spread = ((bundles.values.maxOfOrNull { it.size } ?: 0) - 3).coerceAtLeast(0) * 14f
+        val width = maxOf(maxWidth.value, (columns - 1) * 168f + 112f + 2 * spread)
+        val height = rows * 144f + 6f + 2 * spread
+        val step = (width - 112f - 2 * spread) / (columns - 1).coerceAtLeast(1)
         val anchors = nodes.associate { n ->
-            n.item.id to Offset(if (columns == 1) width/2 else 56f + step * n.item.x, 51f + 144f * n.item.y)
+            n.item.id to Offset(if (columns == 1) width/2 else 56f + spread + step * n.item.x,
+                51f + spread + 144f * n.item.y)
         }
-        val tracks = links.groupBy { setOf(it.item.from, it.item.to) }.flatMap { (_, peers) ->
+        val tracks = bundles.flatMap { (_, peers) ->
             peers.mapIndexed { index, edge ->
                 val a = anchors.getValue(edge.item.from!!)
                 val b = anchors.getValue(edge.item.to!!)
@@ -57,7 +60,7 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
                 val normal = if (abs(delta.x) >= abs(delta.y)) Offset(0f, lane) else Offset(lane, 0f)
                 val center = if (a == b) a + Offset(0f, -34f)
                     else (a + b) * .5f + normal + if (delta.y != 0f) Offset(0f, 9f) else Offset.Zero
-                Track(edge, a, b, center)
+                Track(edge, a, b, center + Offset(edge.item.bendX.toFloat(), edge.item.bendY.toFloat()))
             }
         }
         Box(Modifier.horizontalScroll(rememberScrollState())) {
@@ -72,7 +75,10 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
                             val control = mid * 2f - (a + b) * .5f
                             val path = Path().apply {
                                 moveTo(a.x, a.y)
-                                if (a == b) cubicTo(a.x-66, a.y-50, a.x+66, a.y-50, a.x, a.y)
+                                if (a == b) {
+                                    val apex = a + (mid - a) * (4f/3f)
+                                    cubicTo(apex.x-66, apex.y, apex.x+66, apex.y, a.x, a.y)
+                                }
                                 else quadraticTo(control.x, control.y, b.x, b.y)
                             }
                             val stroke = Stroke(width = if (edge.active.isNotEmpty()) 2.4f else 1.65f,
@@ -80,7 +86,8 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
                             drawPath(path, track.color.copy(if (track.dormant) .42f else .78f), style = stroke)
                             if (edge.item.directed && a != b) {
                                 val dir = (b - control) / (b - control).getDistance().coerceAtLeast(1f)
-                                val tip = b - dir * (if (dir.y < -.65f) 66f else 29f)
+                                val tip = if (dir.y < -.65f && abs(a.x - b.x) < 30f)
+                                    mid - dir * 22f else b - dir * (if (dir.y < -.65f) 66f else 29f)
                                 val side = Offset(-dir.y, dir.x) * 4f
                                 for (sign in listOf(-1f, 1f))
                                     drawLine(track.color, tip - dir * 7f + side * sign, tip, 2f, StrokeCap.Round)
@@ -116,7 +123,7 @@ private fun MapDevice(node: MapNode, modifier: Modifier, open: () -> Unit) {
         "group" -> Color(0xFFC0B1FF)
         else -> Blue
     }
-    Column(modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = open)
+    Column(modifier.clickable(role = Role.Button, onClick = open)
         .semantics { stateDescription = node.health.text }, horizontalAlignment = Alignment.CenterHorizontally) {
         val shape = RoundedCornerShape(15.dp)
         Box(Modifier.size(48.dp).background(Panel, shape).background(tint.copy(.12f), shape)
