@@ -27,7 +27,7 @@ PrivateTmp=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
 IPAddressDeny=any
-IPAddressAllow=10.77.31.0/28 fd77:31::/48
+IPAddressAllow=10.77.31.2 10.77.31.6 10.77.31.10 fd77:31:1::2 fd77:31:2::2 fd77:31:3::2
 InaccessiblePaths=-/etc/amnezia -/var/lib/xray-tg-bot -/etc/meridian -/run/transit31 -/run/meridian-api
 
 [Install]
