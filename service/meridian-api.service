@@ -9,7 +9,7 @@ Group=meridian
 RuntimeDirectory=meridian-api
 RuntimeDirectoryMode=0700
 UMask=0077
-ExecStart=/usr/bin/python3 -I -B /usr/local/lib/meridian/serve.py
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/meridian api
 Restart=on-failure
 RestartSec=5
 MemoryMax=64M
@@ -24,9 +24,8 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 PrivateTmp=yes
 PrivateDevices=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 IPAddressDeny=any
-IPAddressAllow=10.78.0.0/24
 InaccessiblePaths=-/etc/amnezia -/var/lib/xray-tg-bot -/run/transit31
 
 [Install]

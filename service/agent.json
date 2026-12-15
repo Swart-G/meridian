@@ -1,0 +1,5 @@
+{
+  "server": {"name": "Meridian", "port": 8844},
+  "collectors": [{"type": "system", "id": "host"}],
+  "history": {"interval": 30, "retention_days": 90}
+}

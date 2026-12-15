@@ -1,0 +1,150 @@
+{
+  "server": {
+    "name": "Bridge",
+    "port": 8844,
+    "tls_name": "meridian.internal",
+    "listeners": [
+      {
+        "mode": "AWG",
+        "title": "AWG",
+        "address": "10.77.0.1",
+        "interface": "awg0",
+        "allow": [
+          "10.78.0.0/24"
+        ],
+        "home_acl": true
+      },
+      {
+        "mode": "TAIL",
+        "title": "Tailscale",
+        "address": "fd7a:115c:a1e0::192b:4c0d",
+        "interface": "tailscale0",
+        "allow": [
+          "fd7a:115c:a1e0::512b:ad7b/128",
+          "fd7a:115c:a1e0::8a2b:5775/128"
+        ]
+      },
+      {
+        "mode": "TAIL",
+        "title": "Tailscale",
+        "address": "100.67.76.12",
+        "interface": "tailscale0",
+        "allow": [
+          "100.91.173.122/32",
+          "100.71.87.116/32"
+        ]
+      }
+    ]
+  },
+  "home_acl": {
+    "interface": "awg0",
+    "table": "awg_peer_acl",
+    "chain": "forward",
+    "subnet": "10.78.0.0/24",
+    "home": "192.168.192.0/24"
+  },
+  "collectors": [
+    {
+      "type": "system",
+      "id": "bridge"
+    },
+    {
+      "type": "awg",
+      "id": "awg0",
+      "interface": "awg0",
+      "subnet": "10.78.0.0/24",
+      "legacy": true
+    },
+    {
+      "type": "transit",
+      "id": "controller",
+      "status": "/run/transit31/status.json",
+      "channels": [
+        "amz31",
+        "wgwss"
+      ],
+      "reserve": "wgts"
+    },
+    {
+      "type": "ping",
+      "id": "amz31_ipv4",
+      "title": "amz31 · IPv4",
+      "interface": "amz31",
+      "target": "10.77.31.2",
+      "channel": "amz31"
+    },
+    {
+      "type": "ping",
+      "id": "amz31_ipv6",
+      "title": "amz31 · IPv6",
+      "interface": "amz31",
+      "target": "fd77:31:1::2",
+      "channel": "amz31"
+    },
+    {
+      "type": "ping",
+      "id": "wgwss_ipv4",
+      "title": "wgwss · IPv4",
+      "interface": "wgwss",
+      "target": "10.77.31.6",
+      "channel": "wgwss"
+    },
+    {
+      "type": "ping",
+      "id": "wgwss_ipv6",
+      "title": "wgwss · IPv6",
+      "interface": "wgwss",
+      "target": "fd77:31:2::2",
+      "channel": "wgwss"
+    },
+    {
+      "type": "ping",
+      "id": "wgts_ipv4",
+      "title": "wgts · IPv4",
+      "interface": "wgts",
+      "target": "10.77.31.10",
+      "channel": "wgts"
+    },
+    {
+      "type": "ping",
+      "id": "wgts_ipv6",
+      "title": "wgts · IPv6",
+      "interface": "wgts",
+      "target": "fd77:31:3::2",
+      "channel": "wgts"
+    }
+  ],
+  "history": {
+    "interval": 30,
+    "retention_days": 90
+  },
+  "topology": "custom+auto",
+  "client": {
+    "defaultMode": "TAIL",
+    "adapter": "meridian",
+    "probes": {
+      "router": {
+        "AWG": {
+          "host": "192.168.192.1",
+          "port": 80
+        }
+      },
+      "electra": {
+        "AWG": {
+          "host": "192.168.192.150",
+          "port": 8090
+        }
+      },
+      "pleada": {
+        "AWG": {
+          "host": "192.168.192.9",
+          "port": 22
+        },
+        "TAIL": {
+          "host": "100.71.87.116",
+          "port": 22
+        }
+      }
+    }
+  }
+}

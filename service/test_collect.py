@@ -8,11 +8,13 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import collect
+    from . import collect, agent
 else:
-    import collect
+    import collect, agent
 
 
+CONFIG = agent.load(Path(__file__).parent / "bridge/agent.json")
+TRANSIT = CONFIG["collectors"][2]
 NOW = 1_800_000_000
 HOST = dict(uptime=800, load1=0.25, cores=4, memTotal=4096, memUsed=1024, diskTotal=8000, diskUsed=800)
 REPORTS = {
@@ -57,7 +59,7 @@ class ProbeTest(unittest.TestCase):
              patch("time.time", return_value=NOW), \
              patch("subprocess.check_output", side_effect=awg) as command:
             disk.return_value.total, disk.return_value.used = 8000, 800
-            sample = collect.collect()
+            sample = collect.collect(CONFIG)
         self.assertEqual(command.call_count, 3)
         self.assertNotIn("hidden", json.dumps(sample))
         return sample
@@ -66,7 +68,7 @@ class ProbeTest(unittest.TestCase):
         raw = transport()
         raw["route_order"] = ["amz31", "wgwss", "wgts"]
         raw["ipv6"].update(active="wgts", tailscale={"ready": True, "reason": "hidden"})
-        result = collect.transit_stats(raw, NOW)
+        result = collect.transit_stats(raw, NOW, TRANSIT)
         self.assertEqual(result["ipv6"]["active"], "wgts")
         self.assertEqual(result["ipv6"]["tailscale"], {"ready": True})
         self.assertEqual(len(result["ipv6"]["checks"]), 2)
@@ -96,10 +98,10 @@ class ProbeTest(unittest.TestCase):
 
     def test_stale_data(self):
         with self.assertRaises(ValueError):
-            collect.transit_stats(transport(), NOW + 61)
+            collect.transit_stats(transport(), NOW + 61, TRANSIT)
         data = transport()
         data["ipv6"]["updated"] -= 70
-        status = collect.transit_stats(data, NOW)
+        status = collect.transit_stats(data, NOW, TRANSIT)
         self.assertNotIn("ipv6", status)
         self.assertIn("ipv4", status)
 
@@ -107,12 +109,12 @@ class ProbeTest(unittest.TestCase):
         data = transport()
         data["ipv4"]["checks"][0].update(state="hidden", samples=float("nan"), ready="hidden")
         data["ipv6"]["active"] = "hidden"
-        result = collect.transit_stats(data, NOW)
+        result = collect.transit_stats(data, NOW, TRANSIT)
         self.assertNotIn("hidden", json.dumps(result, allow_nan=False))
         self.assertNotIn("ipv6", result)
         data["order"] = {"amz31": "hidden", "wgwss": "hidden"}
         with self.assertRaises(ValueError):
-            collect.transit_stats(data, NOW)
+            collect.transit_stats(data, NOW, TRANSIT)
 
     def test_invalid_peer_counters(self):
         for command, output in [("transfer", "hidden-a 0 -2"), ("latest-handshakes", "hidden-a -3")]:
@@ -141,7 +143,7 @@ class AccessTest(unittest.TestCase):
     def allowed(self, *rules):
         data = {"nftables": [{"metainfo": {}}, *rules]}
         with patch("subprocess.check_output", return_value=json.dumps(data).encode()) as command:
-            result = collect.home_access()
+            result = collect.home_access(CONFIG["home_acl"])
         self.assertEqual(command.call_args.args[0],
                          ["/usr/sbin/nft", "-j", "list", "chain", "inet", "awg_peer_acl", "forward"])
         return result
@@ -181,7 +183,7 @@ class AccessTest(unittest.TestCase):
                 for invalid in [b"{}", b"invalid", subprocess.TimeoutExpired("nft", 2)]:
                     allowed.write_text("10.78.0.9\n")
                     with patch("subprocess.check_output", side_effect=[invalid]):
-                        collect.refresh(path, allowed)
+                        collect.refresh(path, allowed, CONFIG)
                     self.assertEqual(allowed.read_text(), "")
                     self.assertEqual(json.loads(path.read_text()), {"version": 1})
                     for file in (allowed, path):

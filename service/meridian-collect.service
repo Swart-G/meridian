@@ -1,6 +1,6 @@
 [Unit]
 Description=Meridian VPN metrics snapshot
-After=network.target awg-peer-acl.service
+After=network.target
 
 [Service]
 Type=simple
@@ -8,7 +8,7 @@ Group=meridian
 RuntimeDirectory=meridian
 RuntimeDirectoryMode=0750
 UMask=0027
-ExecStart=/usr/bin/python3 -I -B /usr/local/lib/meridian/collect.py /run/meridian/snapshot.json --allow-file /run/meridian/allow --interval 5
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/meridian collect
 Restart=on-failure
 RestartSec=5
 Nice=10

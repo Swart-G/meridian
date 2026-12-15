@@ -1,0 +1,17 @@
+{
+  "server": {
+    "name": "Office",
+    "port": 8844,
+    "listeners": [
+      {"mode":"LAN","interface":"eth0","address":"192.0.2.10","allow":["192.0.2.50/32"]}
+    ]
+  },
+  "collectors": [
+    {"type":"system"},
+    {"type":"wireguard","interface":"wg0"},
+    {"type":"awg","interface":"awg1","subnet":"10.20.0.0/24"},
+    {"type":"ping","id":"gateway","title":"Шлюз","target":"192.0.2.1"},
+    {"type":"tcp","id":"web","title":"Intranet","target":"192.0.2.20","port":443}
+  ],
+  "history": {"interval":30,"retention_days":90}
+}
