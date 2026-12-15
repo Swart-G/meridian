@@ -62,7 +62,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     // Opt-in TLS integration tests use a private SSH forward, never a bundled profile.
-    if (listOf("MERIDIAN_PROFILE", "MERIDIAN_TAIL_PROFILE", "MERIDIAN_LINK_PROFILE").any { System.getenv(it) != null }) {
+    if (listOf("MERIDIAN_PROFILE", "MERIDIAN_TAIL_PROFILE", "MERIDIAN_LINK_PROFILE", "MERIDIAN_SYNC_FIXTURE").any { System.getenv(it) != null }) {
         outputs.upToDateWhen { false }
     }
 }

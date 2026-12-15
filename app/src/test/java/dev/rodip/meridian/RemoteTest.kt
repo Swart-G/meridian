@@ -76,4 +76,29 @@ class RemoteTest {
             assertTrue(linked.document.length < PROFILE_LIMIT)
         }
     }
+
+    @Test fun liveRevisionSwitch() {
+        val path = System.getenv("MERIDIAN_SYNC_FIXTURE")
+        assumeTrue(path != null)
+        val file = File(path!!)
+        val initial = Profile.read(file.readBytes())
+        val network = Network(initial)
+        runBlocking {
+            val first = Remote.merge(initial, network.topology(initial.defaultMode))
+            assertEquals(1, first.graphs.single().nodes.size)
+            val dir = file.parentFile
+            File(dir, "changed.json").copyTo(File(dir, "agent.json"), overwrite = true)
+            val readings = network.read(initial.defaultMode)
+            val updated = Remote.synchronize(first, readings.getValue("api")) {
+                network.topology(initial.defaultMode)
+            }
+            assertNotEquals(first.revision, updated.revision)
+            val state = ScreenData(updated, readings = readings)
+            val node = updated.graphs.single().nodes.last()
+            assertEquals("new_node", node.id)
+            assertEquals(Health.UP, state.node(node).health)
+            assertTrue(state.node(node).subtitle.endsWith("мс"))
+            assertSame(updated, Remote.synchronize(updated, readings.getValue("api")) { error("duplicate request") })
+        }
+    }
 }
