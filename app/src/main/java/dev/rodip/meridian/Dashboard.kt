@@ -16,19 +16,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun Welcome(state: ScreenData, pick: () -> Unit) {
+fun Welcome(state: ScreenData, pick: () -> Unit, connect: (String, String) -> Unit) {
     PanelBox {
-        Heading("Откройте схему сети")
-        Hint("Выберите профиль JSON. В нём заданы узлы, связи, источники метрик и способы подключения.")
-        Hint("Используйте доверенный файл. Meridian подключается к указанным в нём адресам.")
+        Heading("Подключите мониторинг")
+        Hint("Импортируйте профиль JSON или подключитесь к агенту Meridian по HTTPS. Схемы с сервера обновляются автоматически.")
         state.profileWarning?.let { Hint(it, Rose) }
         ImportButton(pick)
+        ConnectButton(connect)
     }
+    Hint("Для частного сертификата и нескольких сетей выберите файл подключения, выданный администратором.")
 }
 
 @Composable
 fun Dashboard(state: ScreenData, graph: Graph, open: (String) -> Unit, sla: () -> Unit) {
-    Topology(graph.nodes.map(state::node), graph.edges.map(state::node), open)
+    Topology(graph.nodes.map(state::node), graph.edges.map(state::node), open, graph.hub)
     if (graph.summary.isNotEmpty() || graph.sla.isNotEmpty()) PanelBox {
         graph.summary.chunked(2).forEach { metrics ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -9,6 +9,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 @Composable
 fun ImportButton(pick: () -> Unit, configured: Boolean = false) {
@@ -20,15 +23,28 @@ fun ImportButton(pick: () -> Unit, configured: Boolean = false) {
 }
 
 @Composable
-fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (String) -> Unit, forget: () -> Unit) {
+fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (String) -> Unit, forget: () -> Unit,
+                 connect: (String, String) -> Unit, toggleSync: () -> Unit) {
     val profile = state.profile
     var confirm by rememberSaveable { mutableStateOf(false) }
     PanelBox {
         Heading(profile?.title ?: "Профиль мониторинга")
         if (profile != null) Fact("Количество схем", profile.graphs.size.toString())
         state.profileWarning?.let { Hint(it, Rose) }
-        Hint("Выбирайте JSON только из доверенного источника. Профиль задаёт адреса для подключений с телефона.")
+        if (profile?.canLink == true) {
+            Fact("Источник схем", if (profile.linked) "Сервер" else "Локальный файл", Mint)
+            if (profile.linked) {
+                Fact("Версия схем", profile.revision.orEmpty().take(12))
+                Hint("При обновлении метрик Meridian проверяет версию схем. Последняя рабочая копия доступна без сети.")
+                state.syncWarning?.let { Hint(it, Amber) }
+            } else Hint("При синхронизации сервер заменит локальные схемы. Адреса и ключи останутся на телефоне.")
+            OutlinedButton(toggleSync, Modifier.fillMaxWidth()) {
+                Text(if (profile.linked) "Оставить локальную копию" else "Получать схемы с сервера")
+            }
+            HorizontalDivider()
+        }
         ImportButton(pick, profile != null)
+        ConnectButton(connect)
         if (profile != null) TextButton({ confirm = true }, Modifier.align(Alignment.CenterHorizontally)) {
             Text("Удалить профиль с телефона", color = Rose)
         }
@@ -68,4 +84,35 @@ fun SettingsPage(state: ScreenData, pick: () -> Unit, save: (String) -> Unit, fo
         confirmButton = { TextButton({ confirm = false; forget() }) { Text("Удалить", color = Rose) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Отмена") } }
     )
+}
+
+@Composable
+fun ConnectButton(connect: (String, String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    if (!open) {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Подключить сервер")
+        }
+        return
+    }
+    var address by remember { mutableStateOf("https://") }
+    var token by remember { mutableStateOf("") }
+    HorizontalDivider()
+    Heading("Сервер Meridian")
+    Hint("Введите адрес агента с доверенным сертификатом. После проверки профиль будет заменён.")
+    OutlinedTextField(address, { address = it.take(256) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth(), label = { Text("Адрес HTTPS") },
+        placeholder = { Text("https://host:8844") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+    OutlinedTextField(token, { token = it.take(4096) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth(), label = { Text("Токен доступа") },
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({ open = false }) { Text("Отмена") }
+        Button(enabled = address.trim().length > 8 && token.isNotBlank(), onClick = {
+            open = false
+            connect(address, token)
+        }) { Text("Подключиться") }
+    }
 }

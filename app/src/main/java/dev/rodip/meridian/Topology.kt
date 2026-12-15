@@ -37,30 +37,37 @@ private data class Track(val edge: MapNode, val start: Offset, val end: Offset, 
 }
 
 @Composable
-fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit) {
+fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit, hub: Boolean) {
     val shape = RoundedCornerShape(22.dp)
     val columns = nodes.maxOf { it.item.x } + 1
-    val rows = nodes.maxOf { it.item.y } + 1
+    val rows = if (hub) 1 + nodes.size/2 else nodes.maxOf { it.item.y } + 1
     BoxWithConstraints(Modifier.fillMaxWidth().clip(shape).background(Panel).border(1.dp, Line, shape)) {
         val bundles = links.groupBy { setOf(it.item.from, it.item.to) }
         val spread = ((bundles.values.maxOfOrNull { it.size } ?: 0) - 3).coerceAtLeast(0) * 14f
         val width = maxOf(maxWidth.value, (columns - 1) * 168f + 112f + 2 * spread)
-        val height = rows * 144f + 6f + 2 * spread
+        val height = if (hub) rows * 120f + 10f else rows * 144f + 6f + 2 * spread
         val step = (width - 112f - 2 * spread) / (columns - 1).coerceAtLeast(1)
-        val anchors = nodes.associate { n ->
+        val anchors = if (hub) buildMap {
+            put(nodes.first().item.id, Offset(width/2, 45f))
+            nodes.drop(1).sortedBy { it.item.members != null }.forEachIndexed { index, node ->
+                put(node.item.id, Offset(if (index % 2 == 0) 56f else width - 56f, 165f + 120f * (index/2)))
+            }
+        } else nodes.associate { n ->
             n.item.id to Offset(if (columns == 1) width/2 else 56f + spread + step * n.item.x,
                 51f + spread + 144f * n.item.y)
         }
         val tracks = bundles.flatMap { (_, peers) ->
             peers.mapIndexed { index, edge ->
-                val a = anchors.getValue(edge.item.from!!)
                 val b = anchors.getValue(edge.item.to!!)
+                val a = if (hub) Offset(width/2, b.y) else anchors.getValue(edge.item.from!!)
                 val delta = b - a
                 val lane = (index - peers.lastIndex / 2f) * 27f
                 val normal = if (abs(delta.x) >= abs(delta.y)) Offset(0f, lane) else Offset(lane, 0f)
                 val center = if (a == b) a + Offset(0f, -34f)
                     else (a + b) * .5f + normal + if (delta.y != 0f) Offset(0f, 9f) else Offset.Zero
-                Track(edge, a, b, center + Offset(edge.item.bendX.toFloat(), edge.item.bendY.toFloat()))
+                val label = if (hub) center + Offset(if (b.x > a.x) -11f else 11f, 0f)
+                    else center + Offset(edge.item.bendX.toFloat(), edge.item.bendY.toFloat())
+                Track(edge, a, b, label)
             }
         }
         Box(Modifier.horizontalScroll(rememberScrollState())) {
@@ -69,6 +76,10 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
                     scale(density, pivot = Offset.Zero) {
                         for (x in 12..width.toInt() step 18) for (y in 12..height.toInt() step 18) {
                             drawCircle(Line.copy(.7f), .85f, Offset(x.toFloat(), y.toFloat()))
+                        }
+                        if (hub) {
+                            drawLine(Blue.copy(.65f), Offset(width/2, 45f), Offset(width/2, anchors.values.maxOf { it.y }), 2f)
+                            tracks.map { it.start }.distinct().forEach { drawCircle(Blue, 3f, it) }
                         }
                         tracks.forEach { track ->
                             val (edge, a, b, mid) = track
@@ -97,7 +108,8 @@ fun Topology(nodes: List<MapNode>, links: List<MapNode>, open: (String) -> Unit)
                 }
                 tracks.forEach { t ->
                     val label = (listOf(t.edge.item.title) + t.edge.active).joinToString(" ")
-                    Box(Modifier.offset((t.center.x-45f).dp, (t.center.y-13f).dp).size(90.dp, 26.dp)
+                    val labelWidth = if (hub) minOf(88f, (width - 164f) / 2f) else 90f
+                    Box(Modifier.offset((t.center.x-labelWidth/2).dp, (t.center.y-13f).dp).size(labelWidth.dp, 26.dp)
                         .clip(CircleShape).clickable { open(t.edge.item.id) }, contentAlignment = Alignment.Center) {
                         Text(label, color = t.color, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,

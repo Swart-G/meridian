@@ -26,11 +26,18 @@ data class Item(val id: String, val title: String, val description: String, val 
                 val active: Map<String, String>, val match: String, val bendX: Int, val bendY: Int)
 data class Series(val title: String, val path: String, val key: String, val description: String)
 data class Graph(val id: String, val title: String, val nodes: List<Item>, val edges: List<Item>,
-                 val summary: List<Metric>, val charts: List<Metric>, val sla: List<Series>)
+                 val summary: List<Metric>, val charts: List<Metric>, val sla: List<Series>, val hub: Boolean)
 
 class Profile(val title: String, val modes: List<Mode>, val defaultMode: String, val sources: List<Source>,
               val probes: Map<String, Map<String, Target>>, val graphs: List<Graph>,
-              val interval: Int, val probeInterval: Int, val timeoutMs: Int, val data: JSONObject) {
+              val interval: Int, val probeInterval: Int, val timeoutMs: Int, val data: JSONObject,
+              internal val document: String, val linked: Boolean, val revision: String?) {
+    val canLink = sources.singleOrNull()?.let { it.id == "api" && it.token != null &&
+        it.url.encodedPath == "/v1/snapshot" && it.url.query == null } == true
+    init {
+        require(!linked || canLink) { "Для синхронизации нужен источник api с токеном и путём /v1/snapshot" }
+        require(revision == null || revision.matches(Regex("[a-f0-9]{64}")))
+    }
     val choices = if (modes.size > 1) modes + Mode(AUTO, "Авто") else modes
     fun paths(mode: String) = if (mode == AUTO) modes else modes.filter { it.id == mode }
 
@@ -40,8 +47,8 @@ class Profile(val title: String, val modes: List<Mode>, val defaultMode: String,
             val obj = readObject(bytes.toString(Charsets.UTF_8))
             val config = when (obj.opt("version")) {
                 1 -> migrate(obj, JSONObject(legacy()))
-                2 -> obj
-                else -> throw IllegalArgumentException("Нужен профиль версии 1 или 2")
+                2, 3 -> obj
+                else -> throw IllegalArgumentException("Нужен профиль версии 1, 2 или 3")
             }
             return Parser(config).parse()
         }
@@ -158,9 +165,10 @@ private class Parser(val root: JSONObject) {
         }
         return Profile(root.str("title"), modes, mode,
             sources.keys().asSequence().map { source(it.id(), sources.getJSONObject(it)) }.toList(),
-            checks, root.rows("graphs", 16, 1).map(::graph).unique { it.id },
+            checks, root.rows("graphs", 16, if (root.opt("version") == 3 && !root.has("graphs")) 0 else 1).map(::graph).unique { it.id },
             root.limit("interval", 10, 5..3600), root.limit("probeInterval", 60, 10..3600),
-            root.limit("timeoutMs", 2200, 500..10000), root.obj("data"))
+            root.limit("timeoutMs", 2200, 500..10000), root.obj("data"),
+            root.toString(), root.opt("version") == 3, if (root.has("revision")) root.str("revision") else null)
     }
 
     private fun source(id: String, obj: JSONObject): Source {
@@ -230,15 +238,20 @@ private class Parser(val root: JSONObject) {
     }
 
     private fun graph(o: JSONObject): Graph {
-        val nodes = o.rows("nodes", 96, 1).mapIndexed { i, n -> item(n, i, false) }.unique { it.x to it.y }
+        val rows = o.rows("nodes", 96, 1)
+        val nodes = rows.mapIndexed { i, n -> item(n, i, false) }.unique { it.x to it.y }
         val ids = nodes.map { it.id }
         val edges = o.rows("edges", 192).map { item(it, 0, true) }
         (nodes + edges).unique { it.id }
         for (e in edges) require(e.from in ids && e.to in ids) { "Связь указывает на неизвестный узел" }
+        // Preserve manual positions. Long fan-outs share a trunk when placed automatically.
+        val hub = nodes.size >= 4 && rows.none { it.has("x") || it.has("y") } &&
+            edges.size == nodes.size - 1 && edges.all { it.from == ids.first() && it.bendX == 0 && it.bendY == 0 } &&
+            edges.map { it.to }.toSet() == ids.drop(1).toSet()
         return Graph(o.str("id").id(), o.str("title"), nodes, edges,
             o.rows("summary", 16).map { metric(it) }, o.rows("charts", 12).map { metric(it) },
             o.rows("sla", 64).map {
                 Series(it.str("title"), path(it.str("path")), it.str("key"), it.str("description", ""))
-            })
+            }, hub)
     }
 }

@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) monitor.importFile(uri)
             }
             MeridianScreen(monitor.state, { monitor.refresh() },
-                { picker.launch(arrayOf("*/*")) }, monitor::save, monitor::forget)
+                { picker.launch(arrayOf("*/*")) }, monitor::save, monitor::forget,
+                monitor::connect, monitor::toggleSync)
         }
     }
 }
@@ -70,6 +71,7 @@ fun clockTime(seconds: Long): String = Instant.ofEpochSecond(seconds)
 @Composable
 fun MeridianScreen(
     state: ScreenData, refresh: () -> Unit, pick: () -> Unit, save: (String) -> Unit, forget: () -> Unit,
+    connect: (String, String) -> Unit = { _, _ -> }, toggleSync: () -> Unit = {},
 ) {
     val profile = state.profile
     var graphId by rememberSaveable(profile) { mutableStateOf("") }
@@ -132,8 +134,8 @@ fun MeridianScreen(
                 Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxWidth()
                     .verticalScroll(scroll).padding(horizontal = 16.dp).padding(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (page == "settings") SettingsPage(state, pick, save, forget)
-                    else if (graph == null) Welcome(state, pick)
+                    if (page == "settings") SettingsPage(state, pick, save, forget, connect, toggleSync)
+                    else if (graph == null) Welcome(state, pick, connect)
                     else if (item != null) Details(state, graph, item) { selected = it }
                     else {
                         if (profile.graphs.size > 1) {
@@ -146,6 +148,7 @@ fun MeridianScreen(
                             state.updated?.let { Text(clockTime(it), color = Muted, fontSize = 12.sp) }
                         }
                         state.profileWarning?.let { Hint(it, Rose) }
+                        state.syncWarning?.let { Hint(it, Amber) }
                         state.readings.forEach { (id, reading) ->
                             reading.error?.let { Hint("$id · $it", Amber) }
                         }

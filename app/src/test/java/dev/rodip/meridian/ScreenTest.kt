@@ -134,4 +134,44 @@ class ScreenTest {
         ui.onNodeWithText("Отмена").performClick()
         ui.onNodeWithText("Заменить профиль").assertExists()
     }
+
+    @Test fun manualEnrollment() {
+        var address = ""
+        ui.setContent { MeridianScreen(ScreenData(), {}, {}, {}, {}, { url, _ -> address = url }) }
+        ui.onNodeWithText("Подключить сервер").performClick()
+        ui.onNodeWithText("Подключиться").assertIsNotEnabled()
+        ui.onAllNodes(hasSetTextAction())[0].performTextReplacement("https://agent.example.org:8844")
+        ui.onAllNodes(hasSetTextAction())[1].performTextInput("mock")
+        ui.onNodeWithText("Подключиться").performClick()
+        ui.runOnIdle { check(address == "https://agent.example.org:8844") }
+    }
+
+    @Test fun liveCentralGraphs() {
+        val file = System.getenv("MERIDIAN_LINK_PROFILE")
+        Assume.assumeTrue(file != null)
+        val worker = Executors.newSingleThreadExecutor()
+        val data = try {
+            worker.submit<ScreenData> {
+                val input = Profile.read(File(file!!).readBytes())
+                val network = Network(input)
+                kotlinx.coroutines.runBlocking {
+                    val p = Remote.merge(input, network.topology("TAIL"))
+                    val live = network.read("TAIL")
+                    check(live.getValue("api").data != null)
+                    ScreenData(p, probes = network.probe("TAIL")).sample(live, System.currentTimeMillis()/1000)
+                }
+            }.get()
+        } finally { worker.shutdownNow() }
+        show(data)
+        picture("linked")
+        ui.onNodeWithText("Измерения сервера").performClick()
+        picture("agent")
+        ui.onNodeWithText("SLA").performClick()
+        ui.onNodeWithText("90 дн.").performScrollTo().performClick()
+        ui.onNodeWithText("Покрытие пакетами").assertExists()
+        picture("long")
+        ui.onNodeWithText("Доступ").performClick()
+        ui.onNodeWithText("Оставить локальную копию").assertIsDisplayed()
+        picture("central")
+    }
 }

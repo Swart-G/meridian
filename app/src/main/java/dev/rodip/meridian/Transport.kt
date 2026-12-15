@@ -43,30 +43,33 @@ class Gateway(private val source: Source, timeout: Int) {
             certificatePinner(CertificatePinner.Builder().add(source.url.host, CertificatePinner.pin(cert)).build())
         }.build()
 
-    internal fun request(ip: String?, port: Int = source.url.port): JSONObject {
+    internal fun request(ip: String?, port: Int = source.url.port, topology: Boolean = false): JSONObject {
         val client = if (ip == null) base else base.newBuilder().dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 require(hostname == source.url.host)
                 return listOf(InetAddress.getByName(ip))
             }
         }).build()
-        val request = Request.Builder().url(source.url.newBuilder().port(port).build()).apply {
+        val url = source.url.newBuilder().port(port)
+        if (topology) url.encodedPath("/v1/topology").query(null)
+        val request = Request.Builder().url(url.build()).apply {
             source.token?.let { header("Authorization", "Bearer $it") }
         }.header("Accept-Encoding", "identity").header("Connection", "close").build()
         val started = System.nanoTime()
         return client.newCall(request).execute().use { response ->
             if (response.code != 200) throw HttpFailure(response.code)
             val body = requireNotNull(response.body)
-            val limit = 512L * 1024
+            val limit = (if (topology) 256L else 512L) * 1024
             require(body.contentLength() <= limit && !body.source().request(limit + 1))
             val raw = body.string()
             val obj = readObject(raw)
+            if (topology) return@use obj
             if (source.adapter == "meridian") Snapshot.parse(raw).expose(obj)
             obj.put("_online", true).put("_ms", (System.nanoTime() - started) / 1_000_000)
         }
     }
 
-    suspend fun fetch(paths: List<Mode>): Reading = withContext(Dispatchers.IO) {
+    suspend fun fetch(paths: List<Mode>, topology: Boolean = false): Reading = withContext(Dispatchers.IO) {
         var problem = "Источник не настроен для этого режима"
         for (path in paths) {
             val addresses = if (source.addresses.isEmpty()) listOf(null)
@@ -74,7 +77,7 @@ class Gateway(private val source: Source, timeout: Int) {
             for (ip in addresses) {
                 ensureActive()
                 try {
-                    return@withContext Reading(path.id, ip ?: source.url.host, request(ip))
+                    return@withContext Reading(path.id, ip ?: source.url.host, request(ip, topology = topology))
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     problem = path.title + " · " + when (e) {
@@ -104,6 +107,12 @@ class Network(private val profile: Profile) {
 
     suspend fun read(mode: String): Map<String, Reading> = coroutineScope {
         gateways.map { (id, gateway) -> async { id to gateway.fetch(profile.paths(mode)) } }.awaitAll().toMap()
+    }
+
+    suspend fun topology(mode: String): JSONObject {
+        require(profile.canLink)
+        val response = gateways.getValue("api").fetch(profile.paths(mode), topology = true)
+        return requireNotNull(response.data) { "Схема недоступна. " + response.error }
     }
 
     suspend fun probe(mode: String): Map<String, Probe> = coroutineScope {

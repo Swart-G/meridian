@@ -19,6 +19,7 @@ data class ScreenData(
     val history: Map<Metric, List<Double?>> = emptyMap(),
     val profileWarning: String? = null,
     val updated: Long? = null,
+    val syncWarning: String? = null,
 ) {
     val path = readings.values.firstNotNullOfOrNull { it.mode } ?: profile?.paths(mode)?.firstOrNull()?.id
     val values = JSONObject().apply {
@@ -60,13 +61,15 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun changeProfile(importing: Boolean = false, action: () -> Pair<Profile, Network>?) {
+    private fun changeProfile(importing: Boolean = false, action: suspend () -> Pair<Profile, Network>?) {
         if (changing) return
         changing = true
-        poll?.cancel()
+        val previous = poll
+        previous?.cancel()
         state = state.copy(busy = true, profileWarning = null)
         viewModelScope.launch {
             try {
+                previous?.join()
                 val (profile, client) = withContext(Dispatchers.IO) { action() } ?: (null to null)
                 network = client
                 val last = prefs.getString("mode", "")?.let { if (it == "AUTO") AUTO else it }
@@ -84,7 +87,29 @@ class Monitor(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importFile(uri: Uri) = changeProfile(importing = true) { vault.importFile(uri) }
+    private suspend fun activate(candidate: Profile, mode: String = candidate.defaultMode,
+                                 link: Boolean = candidate.linked): Pair<Profile, Network> {
+        val client = Network(candidate)
+        val profile = if (link) Remote.merge(candidate, client.topology(mode)) else candidate
+        currentCoroutineContext().ensureActive()
+        vault.store(profile)
+        return profile to client
+    }
+
+    fun importFile(uri: Uri) = changeProfile(importing = true) { activate(vault.importFile(uri)) }
+
+    fun connect(address: String, token: String) = changeProfile(importing = true) {
+        activate(Remote.connect(address, token))
+    }
+
+    fun toggleSync() {
+        val profile = state.profile ?: return
+        val mode = state.mode
+        changeProfile {
+            if (profile.linked) activate(Remote.detach(profile))
+            else activate(profile, mode, link = true)
+        }
+    }
     fun forget() = changeProfile { vault.remove(); null }
 
     fun save(mode: String) {
@@ -110,7 +135,28 @@ class Monitor(app: Application) : AndroidViewModel(app) {
                 if (tick >= nextRead) {
                     val result = client.read(state.mode)
                     ensureActive()
-                    val next = state.sample(result, System.currentTimeMillis() / 1000)
+                    val current = requireNotNull(state.profile)
+                    var warning: String? = null
+                    val synced = try {
+                        withContext(Dispatchers.IO) {
+                            val api = result["api"]
+                            if (api == null) current else {
+                                val candidate = Remote.synchronize(current, api) {
+                                    client.topology(requireNotNull(api.mode))
+                                }
+                                ensureActive()
+                                if (candidate !== current) vault.store(candidate)
+                                candidate
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        warning = "Обновление схемы не удалось. Показана последняя сохранённая версия."
+                        current
+                    }
+                    ensureActive()
+                    val next = state.copy(profile = synced, syncWarning = warning)
+                        .sample(result, System.currentTimeMillis() / 1000)
                     if (state.path != next.path) {
                         nextProbe = 0L
                         state = next.copy(probes = emptyMap())

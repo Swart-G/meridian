@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -33,13 +34,25 @@ private fun stamp(at: Long): String = Instant.ofEpochSecond(at)
 @Composable
 fun HistoryPage(state: ScreenData, graph: Graph, scroll: ScrollState) {
     val scope = rememberCoroutineScope()
-    var period by rememberSaveable { mutableIntStateOf(0) }
+    var period by rememberSaveable { mutableIntStateOf(3600) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    val seconds = listOf(3600, 86400, 604800)[period]
+    val periods = graph.sla.flatMap { s ->
+        val data = state.values.resolve(s.path) as? JSONObject
+        data?.optJSONObject("series")?.optJSONObject(s.key)?.keys()?.asSequence()
+            ?.mapNotNull { it.toIntOrNull() }?.filter { it == 3600 || it in 86400..31536000 && it % 86400 == 0 }
+            ?.take(16)?.toList().orEmpty()
+    }.distinct().sorted().ifEmpty { listOf(3600, 86400, 604800) }
+    val seconds = period.takeIf { it in periods } ?: periods.first()
     val series = graph.sla[selected]
     val windows = graph.sla.map { it.window(state.values, seconds) }
     val window = windows[selected]
-    Choices(listOf("Час", "Сутки", "Неделя"), period) { period = it }
+    val labels = periods.map { when (it) {
+        3600 -> "Час"
+        86400 -> "Сутки"
+        604800 -> "Неделя"
+        else -> "${it/86400} дн."
+    } }
+    Choices(labels, periods.indexOf(seconds)) { period = periods[it] }
     PanelBox {
         Heading(series.title)
         if (window == null) Hint("Нет свежей истории за выбранный период.")
