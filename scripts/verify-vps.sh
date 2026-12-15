@@ -39,7 +39,7 @@ for name, text in agent.restrictions(config).items():
     assert Path(f'/etc/systemd/system/meridian-{name}.service.d/30-agent.conf').read_text() == text
 sockets = subprocess.check_output(['ss','-H','-ltn','sport = :' + str(settings['port'])], text=True)
 for entry in settings['listeners']:
-    assert entry['address']+'%'+entry['interface'] in sockets
+    assert entry['address']+'%'+entry['interface'] in sockets.replace(']', '')
 print('HTTPS listeners:', len(settings['listeners']))
 def fetch(token, path='snapshot'):
     with socket.socket(socket.AF_UNIX) as raw:
